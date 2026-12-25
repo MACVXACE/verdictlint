@@ -80,12 +80,12 @@ The sample comes from GitHub search in ten languages, by stars. It is not a rand
 
 ## Use it
 
-verdictlint is not on npm yet, so run it from this repository (Node 22 or later):
+Run directly with `npx` (Node 22 or later):
 
 ```sh
-npx verdictlint#v1.0.0         # the workflows and actions in this repository
-npx verdictlint#v1.0.0 --required ci-ok   # also simulate the merge gate
-npx verdictlint#v1.0.0 --sarif --output r.sarif
+npx verdictlint         # the workflows and actions in this repository
+npx verdictlint --required ci-ok   # also simulate the merge gate
+npx verdictlint --sarif --output r.sarif
 ```
 
 As a GitHub Action, with results in code scanning. It installs nothing and uses the `node` that GitHub's runners come with; on your own runners, install Node 22 or later. `v1` follows new 1.x releases. For a fixed version, use `v1.0.0` or the full commit SHA.
