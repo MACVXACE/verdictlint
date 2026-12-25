@@ -6,13 +6,13 @@
     "bash 5": {
       "version": "5.2.37",
       "generated": 1200,
-      "decidedAndRun": 920,
+      "decidedAndRun": 950,
       "mismatches": 0
     },
     "system bash and sh": {
       "version": "3.2.57",
       "generated": 1200,
-      "decidedAndRun": 922,
+      "decidedAndRun": 949,
       "mismatches": 0
     },
     "PowerShell": {
@@ -25,11 +25,11 @@
   "parser": {
     "version": "3.15.0",
     "scripts": 7838,
-    "identical": 7832,
-    "commands": 32249,
+    "identical": 7836,
+    "commands": 32343,
     "bothRefuse": 2,
     "onlyWeRefuse": 0,
     "onlyShfmtRefuses": 0,
-    "different": 4
+    "different": 0
   }
 }

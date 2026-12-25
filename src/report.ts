@@ -7,7 +7,7 @@ import type { Report } from "./types.ts";
 const FIXED = new Set([
   "-e", "&&", "||", "set +e", "$?", "$LASTEXITCODE", "exit 0", "outcome", "conclusion", "success", "continue-on-error", "continue-on-error: true",
   "outcome: failure", "conclusion: success", "if:", "bash -e", "sh -e", "shell: bash", "shell: sh", "shell: pwsh", "shell: powershell", "-e -o pipefail",
-  "tee", "cat", "tail", "head", "sed", "pwsh", "-o pipefail",
+  "head", "verdict-gate", "tee", "cat", "tail", "sed", "pwsh", "-o pipefail",
 ]);
 
 /** FNV-1a, 64 bit. Used for stable ids, not for security. */
@@ -25,6 +25,7 @@ export function redact(report: Report): Report {
     ...report,
     findings: report.findings.map((f) => ({
       ...f, job: value(f.job), step: value(f.step), command: value(f.command), message: text(f.message), trace: f.trace.map(text),
+      fix: f.fix && { ...f.fix, description: text(f.fix.description), edits: [], changes: [] },
     })),
     errors: report.errors.map((e) => ({ ...e, message: text(e.message) })),
     residual: report.residual.map((r) => ({ ...r, reason: text(r.reason) })),
@@ -40,12 +41,23 @@ const clean = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f
 export function toHuman(report: Report): string {
   const out: string[] = [];
   for (const e of report.errors) out.push(`${e.file}${e.line === null ? "" : `:${e.line}`}  input error  ${e.message}`);
+  const shown = new Map<string, number>();
   for (const f of report.findings) {
     out.push(`${f.file}:${f.line}:${f.column}  ${f.severity}  ${f.rule}  ${f.message}`);
     if (f.command !== null) out.push(`    ${f.command}`);
-    if (f.fix) out.push(`    fix: ${f.fix.description}`);
+    if (!f.fix) continue;
+    // One change can clear several findings, such as every job a gate forgot.
+    const key = `${f.file}\0${JSON.stringify(f.fix.edits)}`;
+    const earlier = f.fix.edits.length > 0 ? shown.get(key) : undefined;
+    if (earlier !== undefined) { out.push(`    fix: the same change as for line ${earlier}`); continue; }
+    shown.set(key, f.line);
+    out.push(`    fix: ${f.fix.description}`);
+    for (const { line, remove, add } of f.fix.changes) {
+      const last = line + remove.length - 1;
+      out.push(remove.length === 0 ? `    insert ${line === 1 ? "before line 1" : `after line ${line - 1}`}:` : `    replace ${last > line ? `lines ${line}-${last}` : `line ${line}`} with:`, "", ...add, "");
+    }
   }
-  if (out.length > 0) out.push("");
+  if (out.length > 0 && out[out.length - 1] !== "") out.push("");
   const c = report.coverage;
   const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
   const errors = report.findings.filter((f) => f.severity === "error").length;

@@ -12,6 +12,7 @@ export function ownCommands(script: string): number[] | null {
   walk(parsed.ast, (c) => {
     if (c.type !== "simple") return;
     const words = c.words[0]?.raw === "time" ? c.words.slice(c.words[1]?.raw === "-p" ? 2 : 1) : c.words;
+    while (c.words[0]?.raw === "time" && /^[A-Za-z_]\w*=/.test(words[0]?.raw ?? "")) words.shift();
     const first = words[0];
     if (first && !CLAUSES.has(first.raw)) starts.push(first.start);
   });

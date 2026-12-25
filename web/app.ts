@@ -1,6 +1,6 @@
 import benchmarks from "../results/benchmarks.json" with { type: "json" };
 import census from "../results/census.json" with { type: "json" };
-import { analyze, RULES, toSarif, type Finding, type Report } from "../src/index.ts";
+import { analyze, applyFix, RULES, toSarif, type Finding, type Fix, type Report } from "../src/index.ts";
 import { EXAMPLES } from "./examples.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -41,20 +41,11 @@ function reveal(index: number, line: number): void {
   paint();
 }
 
-/** Changed lines only, with one line of context. */
-function diff(text: string, f: Finding): HTMLElement | null {
-  const edit = f.fix?.edits[0];
-  if (!edit) return null;
-  const from = text.lastIndexOf("\n", edit.start - 1) + 1;
-  const eol = text.indexOf("\n", edit.end);
-  const to = eol < 0 ? text.length : eol;
-  const before = text.slice(from, to).split("\n");
-  const after = (text.slice(from, edit.start) + edit.text + text.slice(edit.end, to)).split("\n");
-  const pre = el("pre", { class: "diff" });
-  for (const l of before) if (!after.includes(l)) pre.append(el("del", {}, `- ${l}\n`));
-  for (const l of after) pre.append(before.includes(l) ? `  ${l}\n` : el("ins", {}, `+ ${l}\n`));
-  return pre;
-}
+/** The signs come from the style sheet, so that a copied line is only the line. */
+const diff = (fix: Fix): HTMLElement => el("div", { class: "diff" }, ...fix.changes.flatMap(({ line, remove, add }) => [
+  el("p", {}, remove.length === 0 ? `Insert after line ${line - 1}` : remove.length === 1 ? `Replace line ${line}` : `Replace lines ${line} to ${line + remove.length - 1}`),
+  el("pre", {}, ...remove.map((l) => el("del", {}, l)), ...add.map((l) => el("ins", {}, l))),
+]));
 
 function item(f: Finding, i: number): HTMLElement {
   const line = el("button", { type: "button" }, `line ${f.line}`);
@@ -63,16 +54,20 @@ function item(f: Finding, i: number): HTMLElement {
     el("h3", {}, el("span", { class: `level ${f.severity}` }, f.severity), el("span", {}, `${f.rule} ${RULES.find((r) => r.id === f.rule)?.name ?? ""}`), line),
     el("p", {}, ...rich(f.message)),
     el("ol", { class: "trace" }, ...f.trace.map((t) => el("li", {}, ...rich(t)))));
-  const patch = diff(source.value, f);
-  li.append(el("p", {}, el("strong", {}, "Fix: "), ...rich(f.fix?.description ?? RULES.find((r) => r.id === f.rule)?.help ?? "")));
-  if (patch && f.fix) {
-    const { edits } = f.fix;
+  const { fix } = f;
+  li.append(el("p", {}, el("strong", {}, "Fix: "), ...rich(fix?.description ?? RULES.find((r) => r.id === f.rule)?.help ?? "")));
+  if (fix) {
     const apply = el("button", { type: "button" }, "Apply fix");
     apply.addEventListener("click", () => {
-      source.value = [...edits].sort((a, b) => b.start - a.start).reduce((t, e) => t.slice(0, e.start) + e.text + t.slice(e.end), source.value);
+      if (fix.requires !== null) required.value = [required.value, fix.requires].join(", ");
+      source.value = applyFix(source.value, fix);
       update();
     });
-    li.append(patch, apply);
+    const copy = el("button", { type: "button" }, "Copy lines");
+    copy.addEventListener("click", () => {
+      void navigator.clipboard.writeText(fix.changes.map((c) => c.add.join("\n")).join("\n")).then(() => { copy.textContent = "Copied"; }, () => { copy.textContent = "Select the lines to copy them"; });
+    });
+    li.append(diff(fix), el("p", { class: "actions" }, apply, copy));
   }
   return li;
 }

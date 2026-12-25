@@ -235,6 +235,9 @@ class Simulator {
       } catch (e) {
         // `|| exit 0` is as deliberate as `|| true`.
         if (op === "||" && before.fromTarget && e instanceof Exit && e.status.code === 0) this.lose("fallback", "the `||` fallback exits with 0");
+        // `|| exit 1` passes the failure on.
+        if (op === "||" && before.fromTarget && e instanceof Exit && e.status.code === 1) throw new Exit({ ...e.status, fromTarget: true });
+        if (op === "||" && before.fromTarget && e instanceof Return && e.status.code === 1) throw new Return({ ...e.status, fromTarget: true });
         throw e;
       }
       if (op === "||" && before.fromTarget) {
@@ -387,6 +390,7 @@ class Simulator {
       for (const p of w.procs) if (this.holdsTarget(p)) { this.run.ran = true; this.run.undecided ??= "it runs in a process substitution"; }
       for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
     }
+    for (const r of c.redirs) for (const s of r.subs) if (this.holdsTarget(s)) return this.substitution(c, null, s, st);
     if (c === this.target) {
       this.run.ran = true;
       this.collectLogs(c);
@@ -422,10 +426,10 @@ class Simulator {
     return OK;
   }
 
-  private substitution(c: Simple, w: Word, s: List, st: State): Status {
+  private substitution(c: Simple, w: Word | null, s: List, st: State): Status {
     const inner: State = { ...st, errexit: st.errexit && this.mode.substitutionInheritsErrexit };
     const status = this.subshell(() => this.list(s, inner, false));
-    if (c.words.length === 0) {
+    if (w && c.words.length === 0) {
       const name = /^[A-Za-z_]\w*/.exec(w.raw)?.[0];
       if (name) this.run.logs.add(`$${name}`).add(`\${${name}`);
       return status;
@@ -433,7 +437,7 @@ class Simulator {
     if (status.code === 0) return OK;
     const name = c.words[0]?.lit ?? "";
     if (name === "test" || name === "[" || name === "grep") this.run.handled = true;
-    else this.lose("overwritten", `it runs inside an argument of \`${name || "another command"}\`, whose own status is returned instead`);
+    else this.lose("overwritten", `it runs inside ${w ? "an argument" : "the heredoc"} of \`${name || "another command"}\`, whose own status is returned instead`);
     return OK;
   }
 

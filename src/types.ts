@@ -1,6 +1,9 @@
 export type Severity = "error" | "warning";
 export interface Edit { start: number; end: number; text: string }
-export interface Fix { description: string; edits: Edit[] }
+/** Whole lines. `line` is where `remove` starts, or where `add` is inserted if `remove` is empty. */
+export interface Change { line: number; remove: string[]; add: string[] }
+/** `requires` names a check that has to be made required for the fix to work. */
+export interface Fix { description: string; edits: Edit[]; changes: Change[]; requires: string | null }
 export interface Finding {
   rule: string;
   severity: Severity;

@@ -21,7 +21,9 @@ A finding means the answer is "no" on every path the model can see.
 | `src/shell/sim.ts` | Exit-status simulation of the AST |
 | `src/pwsh.ts` | PowerShell statement scanner and `$LASTEXITCODE` model |
 | `src/commands.ts` | Catalogue of verdict commands and pass-through sinks |
-| `src/rules.ts` | Rules, step level and job level |
+| `src/registry.ts` | Rule names, severities and help texts |
+| `src/gates.ts` | Job-level rules |
+| `src/fixes.ts` | Candidate fixes for each rule |
 | `src/analyze.ts` | Entry point: text in, report out. No I/O, runs in a browser |
 | `src/report.ts` | Human, JSON and SARIF 2.1.0 renderers, redaction |
 | `src/cli.ts` | Files, flags, exit codes |
@@ -38,7 +40,12 @@ interface Finding {
   job: string | null; step: string | null; command: string | null;
   message: string; trace: string[]; fix: Fix | null;
 }
-interface Fix { description: string; edits: { start: number; end: number; text: string }[] }
+interface Fix {
+  description: string;
+  edits: { start: number; end: number; text: string }[];       // offsets in the file
+  changes: { line: number; remove: string[]; add: string[] }[]; // the same change as whole lines
+  requires: string | null;                                      // a check that has to be made required as well
+}
 interface Coverage {
   files: number; unparsedFiles: number; jobs: number; scripts: number;
   analyzed: number; inconclusive: number; unsupportedShell: number; unparsed: number;
@@ -110,6 +117,8 @@ Rules verified against bash 3.2 on 2026-12-25 and re-verified by the differentia
 | `y=$(V)` | propagates |
 | `y=$(V; x)` in bash (`$(…)` drops `-e`) | lost |
 | `export y=$(V)`, `echo "$(V)"` | lost |
+| `cat <<EOF` with `$(V)` in the body | lost; a quoted delimiter keeps the text literal |
+| `V \|\| exit 1` | propagates |
 | `V > >(tee f)` | propagates |
 | `V & wait` | lost; `wait $!` propagates |
 
@@ -126,7 +135,7 @@ Accidental constructs are errors. Constructs that a person writes on purpose are
 | `VL103` status-overwritten | error | V masked by a substitution in a declaration or argument, a bare `wait`, or a shell template without `-e` | Status read afterwards; step runs only `if: failure()`, so the job is already red (applies to all step rules) |
 | `VL104` fallback-discards-verdict | warning | V masked by `\|\| <command that succeeds>` or by an explicit `set +e` | Right side exits non-zero, assigns a variable, or reads `$?` |
 | `VL105` native-status-overwritten | error | In pwsh/powershell, a native V is followed at top level by another native command, with no read of `$LASTEXITCODE` or `$?` between, and `$PSNativeCommandUseErrorActionPreference` not set to true | V is the last native command; only cmdlets follow; the step's `if:` excludes Windows |
-| `VL106` tolerated-verdict-unread | warning | Step with literal `continue-on-error: true` runs a V, and nothing in the job reads `steps.<id>.outcome` | `outcome` is read; value is an expression |
+| `VL106` tolerated-verdict-unread | warning | Step with literal `continue-on-error: true` runs a V, and nothing in the job reads `steps.<id>.outcome`. Replaces VL101 to VL105 in that step: the author already accepts that it fails | `outcome` is read; value is an expression |
 | `VL201` conclusion-check-is-constant | error | `steps.X.conclusion == 'failure'` where step X has literal `continue-on-error: true`; GitHub reports `success` there | `outcome` is used; X has no `continue-on-error`; the same line also accepts `success` |
 | `VL202` gate-skipped-on-failure | warning | Job with `needs`, no `if`, no `environment`, no `outputs`, and only no-op steps: when a need fails it is skipped, and a skipped check satisfies branch protection | Any real step; any `if`; the job uses `needs.*.outputs` |
 | `VL203` gate-cannot-fail | error | Same shape but with `always()` or `!cancelled()`, and nothing in the job reads a `needs` result | Any reference to `needs.*.result`, `needs.X.result` or `toJSON(needs)` |
@@ -141,6 +150,22 @@ SARIF: `error` → `level: error`, `warning` → `level: warning`; rule metadata
 
 Suppression: `# verdictlint: ignore VL104 -- reason` on the finding's line or the line above. A reason is mandatory; without one the comment has no effect. Suppressed findings are counted in the report.
 
+### Fixes
+
+Every error-level rule and `VL202` propose a fix. `VL104` and `VL106` do not: `|| true` and `continue-on-error` are written on purpose, and only the author knows whether the failure should count.
+
+| Rule | Candidates, in order |
+|---|---|
+| `VL101` | `shell: bash` on the step, or `set -o pipefail` at the start of the script if the step has a custom shell |
+| `VL102` | The command on its own line; `{ V \|\| exit 1; }` |
+| `VL103` | `V \|\| exit 1`; `pid=$!` and `wait "$pid"`; the substitution moved into its own assignment |
+| `VL105` | `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` after the command; `shell: bash` if the step also runs on Linux or macOS |
+| `VL201` | `outcome` in place of `conclusion` |
+| `VL202`, `VL203`, `VL204` | `if: always()` and a first step that fails when a needed job failed or was cancelled |
+| `VL205` | The same in the required job, if that job does no work of its own; otherwise a new job `verdict-gate`, which then has to be made a required check |
+
+A candidate is shown only if the patched file, scanned again, no longer has the finding, has no new one, and has no more undecided or unparsed scripts than before. If none qualifies, the finding is reported without a fix. A skipped job is not treated as failed by the added step, because jobs are often skipped on purpose; `needs` is extended so that every job with a hole is tested directly.
+
 ## 9. Limits
 
 | Limit | Value | When hit |
@@ -148,6 +173,7 @@ Suppression: `# verdictlint: ignore VL104 -- reason` on the finding's line or th
 | File size | 2 MiB | input error, exit 2 |
 | Shell nesting | 100 | script `unparsed` |
 | Simulated paths per command | 256 | command `undecided`, script `inconclusive` |
+| Work spent on checking fixes (characters × commands) | 50 million per file | later findings in that file have no fix |
 | YAML alias expansion | library limit of 100 | input error, exit 2 |
 
 ## 10. Not inspected, and reported as such
@@ -164,7 +190,8 @@ Contents of scripts, Makefiles and package scripts that a workflow calls; third-
 | shfmt 3.15.0 AST | Parser: same simple commands, on public workflow scripts |
 | SARIF 2.1.0 JSON schema | Report format |
 | Seeded mutation, `--seed 20261225` | No throws, coverage invariants hold, bounded time |
-| Fix round trip | Applying a proposed fix removes the finding and adds none |
+| Fix round trip | Applying a proposed fix removes the finding and adds none; applying all of them leaves no error |
+| bash, on fixed scripts | A stub that fails: the original script exits 0, the fixed one does not |
 
 No third-party script text is ever executed.
 

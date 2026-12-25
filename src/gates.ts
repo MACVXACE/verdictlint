@@ -1,13 +1,14 @@
 // Job-level rules: can the check that guards the merge go red?
 
 import { needsUse, onlyAfterFailure, runsAfterFailure, type NeedsUse } from "./expr.ts";
+import { aggregator, strengthen, type Candidate } from "./fixes.ts";
 import type { Job, Workflow } from "./model.ts";
 import { classify } from "./commands.ts";
 import { maskExpressions, parseShell, walk } from "./shell/parse.ts";
 import { argvOf } from "./shell/sim.ts";
 import type { Source } from "./yaml.ts";
 
-export interface GateFinding { rule: "VL202" | "VL203" | "VL204" | "VL205"; job: Job; message: string; trace: string[] }
+export interface GateFinding { rule: "VL202" | "VL203" | "VL204" | "VL205"; job: Job; message: string; trace: string[]; fixes: Candidate[] }
 
 export const MAX_GRAPH_JOBS = 1000;
 export const quote = (s: string) => `\`${s.replace(/[`\r\n]/g, "'").slice(0, 120)}\``;
@@ -137,11 +138,13 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
         rule: "VL202", job,
         message: `${quote(job.id)} only prints a message, so its purpose is to report on ${needs}; when one of them fails it is skipped, and a skipped check counts as passing if it is required.`,
         trace: [`a job in ${needs} fails`, `${quote(job.id)} has no status function in \`if:\`, so it is skipped`, "branch protection accepts skipped checks"],
+        fixes: strengthen(src, job, [], null),
       });
       if (always && !onlyAfterFailure(job.ifText) && !use.all && use.results.size === 0) out.push({
         rule: "VL203", job,
         message: `${quote(job.id)} always runs, only prints a message and never reads the results of ${needs}, so it cannot fail.`,
         trace: [`a job in ${needs} fails`, `${quote(job.id)} runs anyway`, "none of its steps can fail"],
+        fixes: strengthen(src, job, [], null),
       });
     }
     const inSteps = needsUse(job.steps.flatMap((s) => src.scalars(s.node)));
@@ -154,6 +157,7 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
         rule: "VL204", job,
         message: `${quote(job.id)} fails when some of its needed jobs fail, but it never checks ${missing.map(quote).join(", ")}.`,
         trace: [`${missing.map(quote).join(" or ")} fails`, `${quote(job.id)} runs and checks only ${[...use.results].map(quote).join(", ")}`, "the gate passes"],
+        fixes: strengthen(src, job, [], missing),
       });
     }
   }
@@ -164,6 +168,8 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
     const upstream = new Set<string>();
     for (const id of requiredIds.keys()) { const j = byId.get(id); if (j) for (const a of ancestors(j, byId)) upstream.add(a); }
     const stepUses = new Map(wf.jobs.map((j) => [j.id, needsUse(j.steps.flatMap((s) => src.scalars(s.node)))]));
+    const holes: string[] = [];
+    const fixes: Candidate[] = [];
     for (const job of wf.jobs) {
       if (!upstream.has(job.id) || requiredIds.has(job.id) || job.toleratesFailure) continue;
       const result = propagate(order, job.id, uses, stepUses);
@@ -177,11 +183,22 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
       if (!skips && job.hasOutputs && !hasVerdict(job)) continue;
       const downstream = [...requiredIds.keys()].filter((id) => { const j = byId.get(id); return j !== undefined && ancestors(j, byId).has(job.id); });
       const effect = downstream.map((id) => `required ${quote(id)} is ${result.get(id) === "skipped" ? "skipped" : "green"}`);
+      holes.push(job.id);
       out.push({
-        rule: "VL205", job,
+        rule: "VL205", job, fixes,
         message: `${quote(job.id)} can fail without blocking the merge: ${effect.join("; ")}, and ${quote(job.id)} is not a required check itself.`,
         trace: [`${quote(job.id)} fails`, ...effect, "no required check is red"],
       });
+    }
+    if (holes.length > 0) {
+      // A required job that does no work of its own can test the results itself. Otherwise a new job has to.
+      for (const id of requiredIds.keys()) {
+        const j = byId.get(id);
+        if (!j || hasVerdict(j) || j.steps.some((s) => s.uses !== null)) continue;
+        const above = ancestors(j, byId);
+        fixes.push(...strengthen(src, j, holes.filter((h) => above.has(h) && !j.needs.includes(h)), null));
+      }
+      fixes.push(...aggregator(src, wf.jobs, holes));
     }
   }
   return { findings: out, matched, skipped: null };

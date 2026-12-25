@@ -45,8 +45,14 @@ button[aria-pressed="true"] { background: var(--strong); color: var(--on-strong)
 .trace li:last-child::before { background: var(--bg); }
 .trace li:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 18px; bottom: -10px; border-left: 1px solid var(--soft); }
 .diff { margin: 8px 0; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); overflow-x: auto; }
-.diff del { text-decoration: none; color: var(--soft); }
-.diff ins { text-decoration: none; font-weight: 600; }
+.diff p { margin: 0; font-size: 13px; color: var(--soft); }
+.diff pre { margin: 4px 0 8px; }
+.diff del, .diff ins { display: block; min-height: 1.4em; text-decoration: none; }
+.diff del { color: var(--soft); }
+.diff ins { font-weight: 600; }
+.diff del::before { content: "- "; }
+.diff ins::before { content: "+ "; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .empty { padding: 16px 12px; }
 #coverage { padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel); color: var(--soft); font-size: 13px; }
 #coverage ul { margin: 6px 0 0; padding-left: 18px; }

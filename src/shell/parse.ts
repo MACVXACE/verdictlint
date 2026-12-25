@@ -15,7 +15,8 @@ export interface Word {
   start: number;
   end: number;
 }
-export interface Redirect { op: string; target: Word | null }
+/** `subs`: command substitutions in the body of an unquoted heredoc. */
+export interface Redirect { op: string; target: Word | null; subs: List[] }
 export interface Simple {
   type: "simple"; assigns: Word[]; words: Word[]; redirs: Redirect[]; start: number; end: number;
 }
@@ -29,7 +30,8 @@ export interface Func { type: "func"; name: string; body: Command; start: number
 export type Command = Simple | Test | Group | If | Loop | Case | Func;
 export interface Pipeline { negated: boolean; commands: Command[]; start: number; end: number }
 export interface AndOr { first: Pipeline; rest: { op: "&&" | "||"; opStart: number; pipeline: Pipeline }[]; background: boolean; start: number; end: number }
-export interface List { items: AndOr[] }
+/** `start` and `end` are set for `$(…)` and backticks, delimiters included. */
+export interface List { items: AndOr[]; start?: number; end?: number }
 
 export type ParseResult = { ok: true; ast: List } | { ok: false; message: string; offset: number };
 
@@ -69,7 +71,7 @@ export function maskExpressions(script: string): string {
 class Parser {
   private pos = 0;
   private depth = 0;
-  private heredocs: { delimiter: string; stripTabs: boolean }[] = [];
+  private heredocs: { delimiter: string; stripTabs: boolean; quoted: boolean; subs: List[] }[] = [];
 
   constructor(private readonly src: string, private end: number) {}
 
@@ -105,15 +107,21 @@ class Parser {
     this.pos++;
     const pending = this.heredocs;
     this.heredocs = [];
-    for (const { delimiter, stripTabs } of pending) {
+    for (const { delimiter, stripTabs, quoted, subs } of pending) {
+      const from = this.pos;
       for (;;) {
         if (this.pos >= this.end) throw this.error("unterminated heredoc");
         let eol = this.src.indexOf("\n", this.pos);
         if (eol < 0 || eol > this.end) eol = this.end;
         let line = this.src.slice(this.pos, eol).replace(/\r$/, "");
         if (stripTabs) line = line.replace(/^\t+/, "");
+        const lineStart = this.pos;
         this.pos = Math.min(eol + 1, this.end);
-        if (line === delimiter) break;
+        if (line !== delimiter) continue;
+        const after = this.pos;
+        if (!quoted) subs.push(...this.expansions(from, lineStart).subs);
+        this.pos = after;
+        break;
       }
     }
   }
@@ -331,7 +339,7 @@ class Parser {
       if (this.peek() === "(") this.pos++;
       for (;;) {
         this.blanks();
-        this.word();
+        word.subs.push(...this.word().subs);
         this.blanks();
         if (this.peek() === "|") { this.pos++; continue; }
         break;
@@ -360,18 +368,24 @@ class Parser {
     }
   }
 
-  /** Collects the command substitutions in an arithmetic expression and moves past it. */
-  private arithmetic(from: number, close: number): Word {
-    const w: Word = { raw: "", lit: null, quoted: false, subs: [], procs: [], start: from, end: close };
+  /** Collects the command substitutions in a stretch of double-quote-like text. */
+  private expansions(from: number, to: number): Word {
+    const w: Word = { raw: "", lit: null, quoted: false, subs: [], procs: [], start: from, end: to };
     const savedEnd = this.end;
     this.pos = from;
-    this.end = close - 2;
+    this.end = to;
     while (this.pos < this.end) {
       const c = this.peek();
       if (c === "$" || c === "`") this.expansion(w, true);
-      else this.pos++;
+      else this.pos += c === "\\" ? 2 : 1;
     }
     this.end = savedEnd;
+    return w;
+  }
+
+  /** The same for an arithmetic expression, moving past its `))`. */
+  private arithmetic(from: number, close: number): Word {
+    const w = this.expansions(from, close - 2);
     this.pos = close;
     return w;
   }
@@ -406,10 +420,11 @@ class Parser {
     if (this.peek() === "" || this.peek() === "\n") throw this.error("missing redirection target");
     const target = this.word();
     if (op === "<<" || op === "<<-") {
-      this.heredocs.push({ delimiter: target.lit ?? target.raw.replace(/["'\\]/g, ""), stripTabs: op === "<<-" });
-      return { op, target: null };
+      const subs: List[] = [];
+      this.heredocs.push({ delimiter: target.lit ?? target.raw.replace(/["'\\]/g, ""), stripTabs: op === "<<-", quoted: target.quoted, subs });
+      return { op, target: null, subs };
     }
-    return { op, target };
+    return { op, target, subs: [] };
   }
 
   private simple(start: number): Command {
@@ -535,7 +550,8 @@ class Parser {
   }
 
   private expansion(w: Word | null, inDouble: boolean): void {
-    const sub = (list: List) => { if (w) { w.subs.push(list); w.lit = null; } };
+    const from = this.pos;
+    const sub = (list: List) => { list.start = from; list.end = this.pos; if (w) { w.subs.push(list); w.lit = null; } };
     if (this.peek() === "`") {
       const open = this.pos++;
       let close = this.pos;
@@ -628,7 +644,7 @@ export function walk(list: List, visit: (c: Command) => void): void {
     if (c.type === "while" || c.type === "for") { c.words.forEach(word); if (c.cond) walk(c.cond, visit); walk(c.body, visit); }
     if (c.type === "case") { word(c.word); for (const b of c.bodies) walk(b, visit); }
     if (c.type === "func") command(c.body);
-    if ("redirs" in c) for (const r of c.redirs) if (r.target) word(r.target);
+    if ("redirs" in c) for (const r of c.redirs) { if (r.target) word(r.target); for (const s of r.subs) walk(s, visit); }
   };
   for (const item of list.items) for (const p of [item.first, ...item.rest.map((r) => r.pipeline)]) p.commands.forEach(command);
 }

@@ -47,7 +47,8 @@ function piped(text: string): number {
   return n;
 }
 
-const strata = process.argv[2] === "confirm" ? /^confirm-.*\.json$/ : /^(popular|mid)-.*\.json$/;
+const sample = process.argv[2]; // "confirm" or "unseen"; the census if absent
+const strata = sample ? new RegExp(`^${sample}-.*\\.json$`) : /^(popular|mid)-.*\.json$/;
 const records = [];
 const findings = [];
 const seen = new Set<string>();
@@ -77,7 +78,7 @@ for (const file of readdirSync(RAW).filter((f) => strata.test(f)).sort()) {
   }
 }
 records.sort((a, b) => (a.id < b.id ? -1 : 1));
-if (process.argv[2] === "confirm") writeFileSync(`${RAW}findings-confirm.json`, JSON.stringify({ repositories: records.filter((r) => r.files > 0).length, files: records.reduce((n, r) => n + r.files, 0), findings }, null, 1));
+if (sample) writeFileSync(`${RAW}findings-${sample}.json`, JSON.stringify({ repositories: records.filter((r) => r.files > 0).length, files: records.reduce((n, r) => n + r.files, 0), findings }, null, 1));
 else writeFileSync("results/census-records.json", `${JSON.stringify({ engine: VERSION, fetched: json<{ date: string }>("fetched.json").date, truncatedFiles: truncated, records }, null, 0).replaceAll('{"id"', '\n{"id"')}\n`);
-if (process.argv[2] !== "confirm") writeFileSync(`${RAW}findings.json`, JSON.stringify(findings, null, 1));
+if (!sample) writeFileSync(`${RAW}findings.json`, JSON.stringify(findings, null, 1));
 console.log(records.length, "repositories,", findings.length, "findings");
