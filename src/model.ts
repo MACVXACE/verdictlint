@@ -53,6 +53,8 @@ function templateMode(shell: string): Shell {
     let pipefail = false;
     for (let i = 0; i < rest.length; i++) {
       const flag = rest[i] ?? "";
+      // `bash wrapper.sh {0}`: the wrapper decides what the status means.
+      if (flag !== "{0}" && !flag.startsWith("-")) return { kind: "unsupported", name: base };
       if (!/^-[A-Za-z]+$/.test(flag)) continue;
       if (flag.includes("c")) return { kind: "unsupported", name: base };
       if (flag.includes("e")) errexit = true;

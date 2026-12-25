@@ -47,12 +47,17 @@ function piped(text: string): number {
   return n;
 }
 
+const strata = process.argv[2] === "confirm" ? /^confirm-.*\.json$/ : /^(popular|mid)-.*\.json$/;
 const records = [];
 const findings = [];
+const seen = new Set<string>();
 let truncated = 0;
-for (const file of readdirSync(RAW).filter((f) => /^(popular|mid)-.*\.json$/.test(f)).sort()) {
+for (const file of readdirSync(RAW).filter((f) => strata.test(f)).sort()) {
   const [stratum = "", language = ""] = file.replace(".json", "").split("-");
   for (const repo of json<Repo[]>(file)) {
+    // Search pages can shift while they are read.
+    if (seen.has(repo.nameWithOwner)) continue;
+    seen.add(repo.nameWithOwner);
     const entries = (repo.object?.entries ?? []).filter((e) => /\.ya?ml$/.test(e.name));
     truncated += entries.filter((e) => e.object.isTruncated).length;
     const files = entries.flatMap((e) => (e.object.text && !e.object.isTruncated ? [{ path: `${repo.nameWithOwner}/.github/workflows/${e.name}`, text: e.object.text }] : []));
@@ -62,7 +67,7 @@ for (const file of readdirSync(RAW).filter((f) => /^(popular|mid)-.*\.json$/.tes
     const checks = required[repo.nameWithOwner] ?? [];
     const gated = checks.length > 0 ? analyze(files, { required: checks }) : null;
     const rules = Object.fromEntries(RULES.filter((x) => x.id !== "VL205").map((x) => [x.id, r.findings.filter((f) => f.rule === x.id).length]));
-    const { unmatchedRequired: _u, suppressed: _s, ...coverage } = r.coverage;
+    const coverage = Object.fromEntries(Object.entries(r.coverage).filter(([k]) => k !== "unmatchedRequired" && k !== "suppressed"));
     records.push({
       id, stratum, language, files: files.length, coverage, rules, piped: files.reduce((n, f) => n + piped(f.text), 0),
       requiredChecks: checks.length, requiredMatched: gated ? checks.length - gated.coverage.unmatchedRequired.length : 0,
@@ -72,6 +77,7 @@ for (const file of readdirSync(RAW).filter((f) => /^(popular|mid)-.*\.json$/.tes
   }
 }
 records.sort((a, b) => (a.id < b.id ? -1 : 1));
-writeFileSync("results/census-records.json", `${JSON.stringify({ engine: VERSION, fetched: json<{ date: string }>("fetched.json").date, truncatedFiles: truncated, records }, null, 0).replaceAll('{"id"', '\n{"id"')}\n`);
-writeFileSync(`${RAW}findings.json`, JSON.stringify(findings, null, 1));
+if (process.argv[2] === "confirm") writeFileSync(`${RAW}findings-confirm.json`, JSON.stringify({ repositories: records.filter((r) => r.files > 0).length, files: records.reduce((n, r) => n + r.files, 0), findings }, null, 1));
+else writeFileSync("results/census-records.json", `${JSON.stringify({ engine: VERSION, fetched: json<{ date: string }>("fetched.json").date, truncatedFiles: truncated, records }, null, 0).replaceAll('{"id"', '\n{"id"')}\n`);
+if (process.argv[2] !== "confirm") writeFileSync(`${RAW}findings.json`, JSON.stringify(findings, null, 1));
 console.log(records.length, "repositories,", findings.length, "findings");

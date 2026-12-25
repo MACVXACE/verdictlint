@@ -1,0 +1,28 @@
+{
+ "findings": 63,
+ "files": 35,
+ "rules": [
+  "VL101",
+  "VL102",
+  "VL103",
+  "VL105",
+  "VL201",
+  "VL203",
+  "VL204"
+ ],
+ "actionlint": {
+  "version": "1.7.12",
+  "shellcheck": "0.12.0",
+  "onSameLine": 0,
+  "rulesOnSameLine": {}
+ },
+ "zizmor": {
+  "version": "1.33.1",
+  "persona": "auditor",
+  "offline": true,
+  "onSameLine": 6,
+  "rulesOnSameLine": {
+   "template-injection": 6
+  }
+ }
+}

@@ -1,8 +1,10 @@
 // Job-level rules: can the check that guards the merge go red?
 
-import { needsUse, runsAfterFailure, type NeedsUse } from "./expr.ts";
+import { needsUse, onlyAfterFailure, runsAfterFailure, type NeedsUse } from "./expr.ts";
 import type { Job, Workflow } from "./model.ts";
-import { maskExpressions, parseShell } from "./shell/parse.ts";
+import { classify } from "./commands.ts";
+import { maskExpressions, parseShell, walk } from "./shell/parse.ts";
+import { argvOf } from "./shell/sim.ts";
 import type { Source } from "./yaml.ts";
 
 export interface GateFinding { rule: "VL202" | "VL203" | "VL204" | "VL205"; job: Job; message: string; trace: string[] }
@@ -23,6 +25,19 @@ function isNoop(job: Job): boolean {
     })));
   });
 }
+
+/** Runs a known check itself, or calls a workflow that may. */
+function hasVerdict(job: Job): boolean {
+  if (job.uses !== null) return true;
+  return job.steps.some((s) => {
+    const parsed = s.run === null ? null : parseShell(maskExpressions(String(s.run.value)));
+    let found = false;
+    if (parsed?.ok) walk(parsed.ast, (c) => { if (c.type === "simple" && classify(argvOf(c)) !== null) found = true; });
+    return found;
+  });
+}
+
+const usesAction = (job: Job, action: string): boolean => job.steps.some((s) => s.uses?.startsWith(action) === true);
 
 function ancestors(job: Job, byId: Map<string, Job>): Set<string> {
   const seen = new Set<string>();
@@ -56,10 +71,16 @@ export function matchesCheck(check: string, job: Job): boolean {
   return false;
 }
 
+/**
+ * A skipped job reports one check under its plain name. Matrix legs (`test (ubuntu)`), name templates and inner
+ * jobs of a called workflow are then never reported, so a check required under such a name stays pending and blocks.
+ */
+const reportedWhenSkipped = (check: string, job: Job): boolean => check === (job.name ?? job.id);
+
 type Result = "success" | "failure" | "skipped";
 
-/** Results of all jobs when `failing` fails and every other job's own work succeeds. */
-function propagate(order: Job[], failing: string, uses: Map<string, NeedsUse>): Map<string, Result> {
+/** Results of all jobs when `failing` fails and every other job's own work succeeds. A job that may go red counts as red. */
+function propagate(order: Job[], failing: string, uses: Map<string, NeedsUse>, stepUses: Map<string, NeedsUse>): Map<string, Result> {
   const result = new Map<string, Result>();
   for (const job of order) {
     if (job.id === failing) { result.set(job.id, "failure"); continue; }
@@ -68,7 +89,10 @@ function propagate(order: Job[], failing: string, uses: Map<string, NeedsUse>): 
     if (!runsAfterFailure(job.ifText)) { result.set(job.id, "skipped"); continue; }
     const use = uses.get(job.id);
     const red = use !== undefined && bad.some((n) => (use.all || use.results.has(n)) && (result.get(n) === "failure" || use.strict));
-    result.set(job.id, red ? "failure" : "success");
+    // It tests an output of the failed job, or needs an artifact that job did not upload.
+    const downloads = usesAction(job, "actions/download-artifact");
+    const mayBeRed = bad.some((n) => stepUses.get(job.id)?.outputs.has(n) || (downloads && order.some((j) => j.id === n && usesAction(j, "actions/upload-artifact"))));
+    result.set(job.id, red || mayBeRed ? "failure" : "success");
   }
   return result;
 }
@@ -99,8 +123,8 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
   const out: GateFinding[] = [];
   const uses = new Map(wf.jobs.map((j) => [j.id, needsUse(src.scalars(j.node))]));
 
-  const requiredIds = new Set<string>();
-  if (wf.guardsMerges) for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) { requiredIds.add(job.id); matched.add(check); }
+  const requiredIds = new Map<string, string[]>();
+  if (wf.guardsMerges) for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) { requiredIds.set(job.id, [...(requiredIds.get(job.id) ?? []), check]); matched.add(check); }
 
   if (wf.guardsMerges) for (const job of wf.jobs) {
     if (job.needs.length === 0) continue;
@@ -114,7 +138,7 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
         message: `${quote(job.id)} only prints a message, so its purpose is to report on ${needs}; when one of them fails it is skipped, and a skipped check counts as passing if it is required.`,
         trace: [`a job in ${needs} fails`, `${quote(job.id)} has no status function in \`if:\`, so it is skipped`, "branch protection accepts skipped checks"],
       });
-      if (always && !use.all && use.results.size === 0) out.push({
+      if (always && !onlyAfterFailure(job.ifText) && !use.all && use.results.size === 0) out.push({
         rule: "VL203", job,
         message: `${quote(job.id)} always runs, only prints a message and never reads the results of ${needs}, so it cannot fail.`,
         trace: [`a job in ${needs} fails`, `${quote(job.id)} runs anyway`, "none of its steps can fail"],
@@ -138,12 +162,20 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
     const order = wf.jobs.length <= MAX_GRAPH_JOBS ? topological(wf.jobs) : null;
     if (order === null) return { findings: out, matched, skipped: "the job graph has a cycle or is too large, so required checks were not simulated" };
     const upstream = new Set<string>();
-    for (const id of requiredIds) { const j = byId.get(id); if (j) for (const a of ancestors(j, byId)) upstream.add(a); }
+    for (const id of requiredIds.keys()) { const j = byId.get(id); if (j) for (const a of ancestors(j, byId)) upstream.add(a); }
+    const stepUses = new Map(wf.jobs.map((j) => [j.id, needsUse(j.steps.flatMap((s) => src.scalars(s.node)))]));
     for (const job of wf.jobs) {
       if (!upstream.has(job.id) || requiredIds.has(job.id) || job.toleratesFailure) continue;
-      const result = propagate(order, job.id, uses);
-      if ([...requiredIds].some((id) => result.get(id) === "failure")) continue;
-      const downstream = [...requiredIds].filter((id) => { const j = byId.get(id); return j !== undefined && ancestors(j, byId).has(job.id); });
+      const result = propagate(order, job.id, uses, stepUses);
+      const blocks = ([id, checks]: [string, string[]]) => {
+        const j = byId.get(id);
+        return result.get(id) === "failure" || (result.get(id) === "skipped" && j !== undefined && !checks.every((c) => reportedWhenSkipped(c, j)));
+      };
+      if ([...requiredIds].some(blocks)) continue;
+      // A job that only supplies data loses nothing if everything after it still runs.
+      const skips = wf.jobs.some((j) => result.get(j.id) === "skipped" && (requiredIds.has(j.id) || upstream.has(j.id)));
+      if (!skips && job.hasOutputs && !hasVerdict(job)) continue;
+      const downstream = [...requiredIds.keys()].filter((id) => { const j = byId.get(id); return j !== undefined && ancestors(j, byId).has(job.id); });
       const effect = downstream.map((id) => `required ${quote(id)} is ${result.get(id) === "skipped" ? "skipped" : "green"}`);
       out.push({
         rule: "VL205", job,

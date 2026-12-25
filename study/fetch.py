@@ -15,6 +15,7 @@ import http.client
 import json
 import pathlib
 import random
+import sys
 import subprocess
 import time
 import urllib.error
@@ -73,6 +74,9 @@ def stratum(job):
     base = f"language:{language} pushed:>{SINCE} fork:false archived:false"
     if kind == "popular":
         repos = search(f"{base} stars:>5000 sort:stars", PER_LANGUAGE, skip)
+    elif kind == "confirm":
+        # Fetched after the rules were final, only to measure precision. Not part of the census.
+        repos = search(f"{base} stars:1001..4999 sort:updated", 40, skip)
     else:
         rand = random.Random(f"{SEED}-{language}")
         repos, seen = [], set(skip)
@@ -106,7 +110,7 @@ def required(repo):
 def main():
     RAW.mkdir(exist_ok=True)
     skip = set(json.loads((RAW / "tuning.json").read_text()))
-    jobs = [(k, lang, skip) for k in ("popular", "mid") for lang in LANGUAGES]
+    jobs = [(k, lang, skip) for k in (sys.argv[1:] or ("popular", "mid")) for lang in LANGUAGES]
     with cf.ThreadPoolExecutor(5) as pool:
         list(pool.map(stratum, jobs))
     out = RAW / "required.json"

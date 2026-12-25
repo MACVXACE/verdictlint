@@ -1566,6 +1566,646 @@
    "expect": []
   },
   {
+   "id": "required-matrix-leg-skipped",
+   "why": "a skipped matrix job is reported as `ci-ok`, so the required leg stays pending and blocks the merge",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, macos-latest]",
+    "    steps:",
+    "      - run: npm run build",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok (ubuntu-latest)",
+    "ci-ok (macos-latest)"
+   ]
+  },
+  {
+   "id": "required-matrix-template-skipped",
+   "why": "the skipped job is reported with the raw template as its name",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    name: Build ${{ matrix.os }}",
+    "    needs: [lint, test]",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, macos-latest]",
+    "    steps:",
+    "      - run: npm run build",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "Build ubuntu-latest"
+   ]
+  },
+  {
+   "id": "required-matrix-leg-runs",
+   "why": "always() runs the matrix, so the required legs report green",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: always()",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, macos-latest]",
+    "    steps:",
+    "      - run: npm run build",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  lint:"
+    },
+    {
+     "rule": "VL205",
+     "at": "  test:"
+    }
+   ],
+   "required": [
+    "ci-ok (ubuntu-latest)"
+   ]
+  },
+  {
+   "id": "required-one-context-pending",
+   "why": "lint failing leaves build pending; test failing only skips ci-ok",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  build:",
+    "    needs: lint",
+    "    runs-on: ubuntu-latest",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, macos-latest]",
+    "    steps:",
+    "      - run: npm run build",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  test:"
+    }
+   ],
+   "required": [
+    "ci-ok",
+    "build (ubuntu-latest)"
+   ]
+  },
+  {
+   "id": "required-called-workflow-skipped",
+   "why": "a skipped caller never reports the inner check",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    needs: [lint, test]",
+    "    uses: ./.github/workflows/x.yml",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok / inner"
+   ]
+  },
+  {
+   "id": "gate-not-failure",
+   "why": "does not run after a failure, so it does not always run",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: (!cancelled() && !failure())",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-not-failure-required",
+   "why": "skipped after a failure, which counts as passing",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: (!cancelled() && !failure())",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  lint:"
+    },
+    {
+     "rule": "VL205",
+     "at": "  test:"
+    }
+   ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "failure-notice-job",
+   "why": "a notice that something failed is not a gate",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: (!cancelled() && failure())",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-make-housekeeping",
+   "why": "these targets check nothing",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          make stop-server-ci || true",
+    "          make clean-ci || true",
+    "          make show-results || true",
+    "          echo \"v=$(make ci-get-version)\"",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-script-that-fixes",
+   "why": "fixers rewrite files",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run lint-fix:js || true",
+    "          npm run lint:fix || true",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-prints-a-value",
+   "why": "both only print a value",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          b=$(make echo-all-images | cut -d/ -f1)",
+    "          echo \"v=$(dotnet build -getProperty:Version a.csproj)\"",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-cargo-deny-list",
+   "why": "prints licences, checks nothing",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo deny list | sed 's/a/b/'",
+    "          echo done",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "cargo-deny-check",
+   "why": "this one is a check",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo deny check | tee log",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo deny"
+    }
+   ]
+  },
+  {
+   "id": "or-exit-zero",
+   "why": "exit 0 as a fallback is deliberate",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test || exit 0",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "custom-shell-wrapper",
+   "why": "the wrapper decides what the exit status means",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "          echo done",
+    "        shell: bash ./scripts/retry {0}",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-gate-dynamic-index",
+   "why": "the matrix reads every result",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: always()",
+    "    strategy:",
+    "      matrix:",
+    "        lane: [lint, test]",
+    "    steps:",
+    "      - env:",
+    "          R: ${{ needs[matrix.lane].result }}",
+    "          L: ${{ needs.lint.result }}",
+    "        run: |",
+    "          if [ \"$R\" != success ]; then exit 1; fi",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-strict-check-through-env",
+   "why": "lint failing skips test, and skipped is not success, so ci-ok goes red",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    needs: lint",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: test",
+    "    if: ${{ !cancelled() }}",
+    "    steps:",
+    "      - env:",
+    "          R: ${{ needs.test.result }}",
+    "        run: |",
+    "          if [ \"$R\" != success ]; then exit 1; fi",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "gate-accepts-skipped-need",
+   "why": "lint failing skips test, and only failure is tested",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    needs: lint",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: test",
+    "    if: ${{ !cancelled() }}",
+    "    steps:",
+    "      - env:",
+    "          R: ${{ needs.test.result }}",
+    "        run: |",
+    "          if [ \"$R\" = failure ]; then exit 1; fi",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  lint:"
+    }
+   ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "fp-artifact-consumer-fails-itself",
+   "why": "ci-ok runs, but without the artifact it is likely to fail on its own",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  image:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: make build",
+    "      - uses: actions/upload-artifact@v7",
+    "        with: { name: image, path: out }",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: image",
+    "    if: ${{ !cancelled() }}",
+    "    steps:",
+    "      - uses: actions/download-artifact@v8",
+    "      - run: npm run e2e",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "artifact-consumer-skipped",
+   "why": "without a status function ci-ok is skipped, which counts as passing",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  image:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: make build",
+    "      - uses: actions/upload-artifact@v7",
+    "        with: { name: image, path: out }",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: image",
+    "    steps:",
+    "      - uses: actions/download-artifact@v8",
+    "      - run: npm run e2e",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  image:"
+    }
+   ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "fp-result-passed-as-output",
+   "why": "the step tests an output of the failed job, so it may go red",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: test",
+    "    if: always()",
+    "    steps:",
+    "      - run: test \"${{ needs.test.outputs.verdict }}\" = success",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "fp-filter-fails-open",
+   "why": "everything still runs when the filter fails, so nothing is lost",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  changes:",
+    "    runs-on: ubuntu-latest",
+    "    outputs:",
+    "      code: ${{ steps.f.outputs.code }}",
+    "    steps:",
+    "      - id: f",
+    "        run: ./filter.sh",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: changes",
+    "    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}",
+    "    steps:",
+    "      - run: npm run build",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "filter-fails-closed",
+   "why": "the build is skipped, and skipped counts as passing",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  changes:",
+    "    runs-on: ubuntu-latest",
+    "    outputs:",
+    "      code: ${{ steps.f.outputs.code }}",
+    "    steps:",
+    "      - id: f",
+    "        run: ./filter.sh",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: changes",
+    "    if: needs.changes.outputs.code == 'true'",
+    "    steps:",
+    "      - run: npm run build",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  changes:"
+    }
+   ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
    "id": "fp-gate-consumes-outputs",
    "why": "uses the needed job's data, so it is not a gate",
    "workflow": [

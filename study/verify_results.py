@@ -51,13 +51,18 @@ def verify(name, rows):
 verify("all", records)
 verify("popular", [r for r in records if r["stratum"] == "popular"])
 verify("mid", [r for r in records if r["stratum"] == "mid"])
-for severity in ("error", "warning"):
-    items = [i for i in review["items"] if i["severity"] == severity]
+SETS = {"fresh": ("fresh", "error"), "firstRun": ("census", "error"), "firstRunWarnings": ("census", "warning")}
+for name, (sample, severity) in SETS.items():
+    items = [i for i in review["items"] if i["sample"] == sample and i["severity"] == severity]
     correct, worth = sum(i["correct"] for i in items), sum(i["worthFixing"] for i in items)
-    check(f"review.{severity}s", census["review"][severity + "s"], {
+    check(f"review.{name}", census["review"][name], {
         "reviewed": len(items), "correct": correct, "precisionPct": pct(correct, len(items)), "worthFixing": worth, "worthFixingPct": pct(worth, len(items)),
     })
+check("review.unique", len({(i["sample"], i["id"]) for i in review["items"]}), len(review["items"]))
+check("review.freshRepositories", census["review"]["freshRepositories"], review["freshRepositories"])
 check("comparison", census["comparison"], comparison)
+check("gateOracle", census["gateOracle"], load("gate-oracle.json"))
+check("gateOracle has runs", census["gateOracle"]["runs"] > 0, True)
 check("date", census["date"], data["fetched"])
 check("engine", census["engine"], data["engine"])
 check("truncatedFiles", census["truncatedFiles"], data["truncatedFiles"])

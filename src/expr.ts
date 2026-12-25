@@ -2,10 +2,11 @@
 
 const blankStrings = (text: string) => text.replace(/'[^'\n]*'/g, "''");
 
-/** True if an `if:` lets the job or step start after a needed job failed. */
+/** True if an `if:` lets the job or step start after a needed job failed. `!failure()` rules that out. */
 export function runsAfterFailure(condition: string | null): boolean {
   if (condition === null) return false;
   const c = blankStrings(condition);
+  if (/!\s{0,4}failure\s{0,4}\(/.test(c)) return false;
   return /\balways\s{0,4}\(/.test(c) || /!\s{0,4}cancelled\s{0,4}\(/.test(c) || /\bfailure\s{0,4}\(/.test(c);
 }
 
@@ -48,7 +49,10 @@ export function needsUse(texts: string[]): NeedsUse {
       else if (job === "*") use.all = true;
       else use.results.add(job);
     }
-    if (/\bneeds\b/.test(t) && /\b(success|skipped)\b/.test(t.replace(/\bsuccess\s{0,4}\(/g, ""))) use.strict = true;
+    // `needs[matrix.lane].result`: which job is read is only known at run time.
+    if (/\bneeds\s?\[\s?[^'"\]\s][^\]]{0,200}\]\s?\.\s?result\b/.test(t)) use.all = true;
   }
+  // The comparison may sit in a script that gets the result through `env:`, so every text of the job counts.
+  if ((use.all || use.results.size > 0) && texts.some((t) => /\b(success|skipped)\b/.test(t.replace(/\bsuccess\s{0,4}\(/g, "")))) use.strict = true;
   return use;
 }

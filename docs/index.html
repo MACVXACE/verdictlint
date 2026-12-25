@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verdictlint: can this check go red?</title>
+<meta name="description" content="Finds GitHub Actions checks that stay green when the command they run fails. Runs in your browser.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>verdictlint</h1>
+  <p>If this command fails, does the check go red? Paste a GitHub Actions workflow to find out. It is analysed in this tab and sent nowhere.</p>
+</header>
+<main>
+  <section aria-labelledby="bench-title">
+    <h2 id="bench-title" class="hidden">Workbench</h2>
+    <div id="examples" role="group" aria-label="Examples"></div>
+    <div class="bench">
+      <div class="pane">
+        <div class="bar"><label for="source">Workflow</label><label class="button">Open file<input id="file" type="file" accept=".yml,.yaml"></label></div>
+        <div class="editor"><pre id="backdrop" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
+        <div class="bar"><label for="required">Required checks</label><input id="required" type="text" placeholder="ci-ok, build" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <div class="pane">
+        <div class="bar"><strong id="status" role="status"></strong><button id="sarif" type="button">Download SARIF</button></div>
+        <ol id="findings"></ol>
+        <div id="coverage"></div>
+      </div>
+    </div>
+  </section>
+  <section id="census" aria-labelledby="census-title">
+    <h2 id="census-title">How common is this?</h2>
+    <div id="census-body"></div>
+  </section>
+  <section aria-labelledby="limits-title">
+    <h2 id="limits-title">What a clean result does not tell you</h2>
+    <ul>
+      <li>Scripts, Makefiles and package scripts that a workflow calls are not opened. <code>./ci.sh</code> can hide failures of its own.</li>
+      <li>Third-party actions, <code>cmd</code> steps and Python steps are not analysed. They are counted in the coverage line.</li>
+      <li>A finding means one command failing on its own leaves the step green. If a later command depends on it, that command may still fail.</li>
+      <li>The workflow file does not say which checks are required. Enter them above to test the merge gate.</li>
+    </ul>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

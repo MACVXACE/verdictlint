@@ -91,7 +91,8 @@ var SUB = new Map(Object.entries({
   docker: { build: "build" }
 }));
 var RUNNERS = /* @__PURE__ */ new Map([["npm", ["run", "run-script"]], ["yarn", ["run"]], ["pnpm", ["run"]], ["bun", ["run"]]]);
-var NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^print-/;
+var NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^(print|echo|list|show|stop|start|clean|install|setup|fmt|format|fix)[-_:.]|(^|[-_:.])get[-_:.]/;
+var FIXER_SCRIPT = /(^|[:_-])(fix|write)($|[:_-])/;
 var NOT_A_CHECK = /* @__PURE__ */ new Set(["--version", "-version", "-V", "--help", "-h", "--fix", "--write", "--fix-only", "--autocorrect"]);
 var PASS_THROUGH = /* @__PURE__ */ new Set(["tee", "cat", "tail", "head", "sed", "sort", "uniq", "tr", "cut", "ts", "nl", "column", "fold"]);
 var BENIGN = /* @__PURE__ */ new Set(["echo", "printf", "true", ":", "cat", "sleep", "ls", "touch"]);
@@ -138,7 +139,7 @@ function unwrap(argv) {
 function classify(argv) {
   const a = unwrap(argv);
   const name = base(a[0]);
-  if (name === "" || a.some((x) => x !== null && NOT_A_CHECK.has(x))) return null;
+  if (name === "" || a.some((x) => x !== null && (NOT_A_CHECK.has(x) || /^[-/]{1,2}getProperty:/i.test(x)))) return null;
   const positional = a.slice(1).filter((x) => x !== null && !x.startsWith("-") && !x.startsWith("+"));
   const first = positional[0];
   if (name === "make" || name === "gmake" || name === "just") {
@@ -164,9 +165,10 @@ function classify(argv) {
   const runners2 = RUNNERS.get(name);
   if (runners2 && first !== void 0 && runners2.includes(first)) {
     const script = positional[1];
-    if (script === void 0 || !SCRIPT_NAME.test(script)) return null;
+    if (script === void 0 || !SCRIPT_NAME.test(script) || FIXER_SCRIPT.test(script)) return null;
     return { label: `${name} run ${script}`, kind: /lint/.test(script) ? "lint" : /typ|tsc/.test(script) ? "types" : /build|compile/.test(script) ? "build" : "test" };
   }
+  if (name === "cargo" && first === "deny" && ["list", "init", "fetch"].includes(positional[1] ?? "")) return null;
   const subs = SUB.get(name);
   const sub = name === "cargo" ? positional.find((p) => !p.startsWith("+")) : first;
   if (subs && sub !== void 0 && Object.hasOwn(subs, sub)) return { label: `${name} ${sub}`, kind: subs[sub] ?? "test" };
@@ -180,6 +182,7 @@ var blankStrings = (text) => text.replace(/'[^'\n]*'/g, "''");
 function runsAfterFailure(condition) {
   if (condition === null) return false;
   const c = blankStrings(condition);
+  if (/!\s{0,4}failure\s{0,4}\(/.test(c)) return false;
   return /\balways\s{0,4}\(/.test(c) || /!\s{0,4}cancelled\s{0,4}\(/.test(c) || /\bfailure\s{0,4}\(/.test(c);
 }
 function onlyAfterFailure(condition) {
@@ -210,8 +213,9 @@ function needsUse(texts) {
       else if (job === "*") use.all = true;
       else use.results.add(job);
     }
-    if (/\bneeds\b/.test(t) && /\b(success|skipped)\b/.test(t.replace(/\bsuccess\s{0,4}\(/g, ""))) use.strict = true;
+    if (/\bneeds\s?\[\s?[^'"\]\s][^\]]{0,200}\]\s?\.\s?result\b/.test(t)) use.all = true;
   }
+  if ((use.all || use.results.size > 0) && texts.some((t) => /\b(success|skipped)\b/.test(t.replace(/\bsuccess\s{0,4}\(/g, "")))) use.strict = true;
   return use;
 }
 
@@ -865,6 +869,488 @@ function walk(list2, visit4) {
   for (const item of list2.items) for (const p of [item.first, ...item.rest.map((r) => r.pipeline)]) p.commands.forEach(command);
 }
 
+// src/shell/sim.ts
+var MAX_PATHS = 256;
+var MAX_STEPS = 2e5;
+var OK = { code: 0, fromTarget: false, exempt: false };
+var Exit = class {
+  constructor(status) {
+    this.status = status;
+  }
+  status;
+};
+var Return = class {
+  constructor(status) {
+    this.status = status;
+  }
+  status;
+};
+var OUT_OF_BUDGET = /* @__PURE__ */ Symbol("out of budget");
+function visit(c, f) {
+  walk({ items: [{ first: { negated: false, commands: [c], start: 0, end: 0 }, rest: [], background: false, start: 0, end: 0 }] }, f);
+}
+function mentions(p, pattern) {
+  let hit = false;
+  for (const c of p.commands) visit(c, (x) => {
+    if (x.type === "test") hit ||= pattern.test(x.raw);
+    if (x.type === "case") hit ||= pattern.test(x.word.raw);
+    if (x.type === "simple") hit ||= [...x.assigns, ...x.words].some((w) => pattern.test(w.raw));
+  });
+  return hit;
+}
+function argvOf(c) {
+  return c.words.map((w) => w.lit);
+}
+var Simulator = class {
+  constructor(ast, target, mode) {
+    this.ast = ast;
+    this.target = target;
+    this.mode = mode;
+    walk(ast, (c) => {
+      if (c.type === "func") this.funcNames.add(c.name);
+    });
+  }
+  ast;
+  target;
+  mode;
+  funcs = /* @__PURE__ */ new Map();
+  calls = 0;
+  steps = 0;
+  decisions = [];
+  cursor = 0;
+  widths = [];
+  relevantCache = /* @__PURE__ */ new Map();
+  run = this.fresh();
+  funcNames = /* @__PURE__ */ new Set();
+  fresh() {
+    return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: /* @__PURE__ */ new Set() };
+  }
+  /** Runs every branch combination, depth first, up to MAX_PATHS. */
+  *paths() {
+    this.decisions = [];
+    for (let n = 0; n < MAX_PATHS; n++) {
+      this.cursor = 0;
+      this.widths = [];
+      this.calls = 0;
+      this.funcs = /* @__PURE__ */ new Map();
+      this.run = this.fresh();
+      const st = { errexit: this.mode.errexit, pipefail: this.mode.pipefail, optedOut: false, trap: false };
+      let status;
+      try {
+        status = this.list(this.ast, st, false);
+      } catch (e) {
+        if (e instanceof Exit || e instanceof Return) status = e.status;
+        else if (e === OUT_OF_BUDGET) break;
+        else throw e;
+      }
+      if (this.run.ran && st.trap) this.run.handled = true;
+      yield { run: this.run, status, optedOut: st.optedOut };
+      const d = this.decisions.slice(0, this.widths.length);
+      while (d.length < this.widths.length) d.push(0);
+      while (d.length > 0 && (d[d.length - 1] ?? 0) + 1 >= (this.widths[d.length - 1] ?? 1)) d.pop();
+      if (d.length === 0) return;
+      d[d.length - 1] = (d[d.length - 1] ?? 0) + 1;
+      this.decisions = d;
+    }
+    this.run = { ...this.fresh(), ran: true, undecided: "too many branches to simulate" };
+    yield { run: this.run, status: OK, optedOut: false };
+  }
+  choose(width) {
+    const i = this.cursor++;
+    this.widths[i] = width;
+    return this.decisions[i] ?? 0;
+  }
+  relevance(c) {
+    const hit = this.relevantCache.get(c);
+    if (hit) return hit;
+    const r = { target: false, control: false, options: false };
+    visit(c, (x) => {
+      if (x === this.target) r.target = true;
+      if (x.type === "simple") {
+        const name = x.words[0]?.lit;
+        if (name === "exit" || name === "return" || name === "set" || name === "exec" || name === "wait" || name && this.funcNames.has(name)) r.control = true;
+        if (name === "set" || name === "trap") r.options = true;
+        if (x.words.some((w) => /\$\?|PIPESTATUS/.test(w.raw)) || x.assigns.some((w) => /\$\?|PIPESTATUS/.test(w.raw))) r.control = true;
+      }
+      if (x.type === "test" && /\$\?|PIPESTATUS/.test(x.raw)) r.control = true;
+    });
+    this.relevantCache.set(c, r);
+    return r;
+  }
+  holdsTarget(l) {
+    return l !== null && l.items.some((i) => [i.first, ...i.rest.map((r) => r.pipeline)].some((p) => p.commands.some((c) => this.relevance(c).target)));
+  }
+  lose(cause, detail) {
+    if (this.run.cause === null) {
+      this.run.cause = cause;
+      this.run.detail = detail;
+    }
+  }
+  list(l, st, ignore) {
+    let status = OK;
+    for (const item of l.items) {
+      if (status.fromTarget && status.code === 1) {
+        if (mentions(item.first, /\$\?/)) this.run.handled = true;
+        else this.overwrite(status, st);
+      }
+      if (this.misreads(item)) {
+        status = OK;
+        this.run.last = OK;
+        continue;
+      }
+      if (item.background) {
+        const holds = this.holdsTarget({ items: [item] });
+        if (holds) {
+          this.run.ran = true;
+          this.run.background = true;
+          this.lose("overwritten", "it runs in the background and nothing waits on its pid");
+        }
+        status = OK;
+        continue;
+      }
+      status = this.andOr(item, st, ignore);
+      this.run.last = status;
+      if (status.code === 1 && st.errexit && !ignore && !status.exempt) throw new Exit(status);
+    }
+    return status;
+  }
+  /**
+   * `V | tee log; rc=$?` reads tee's status, not V's. The value is known to be 0, so conditions on it are
+   * false and the item is skipped, unless it ends the script or looks at PIPESTATUS as well.
+   */
+  misreads(item) {
+    const stale = this.run.misreadVars.some((v) => mentions(item.first, new RegExp(`\\$\\{?${v}\\b`)));
+    if (!stale && !(this.run.hiddenByPipe && mentions(item.first, /\$\?/))) return false;
+    const c = item.first.commands[0];
+    if (c === void 0 || mentions(item.first, /PIPESTATUS/) || this.relevance(c).target) return false;
+    this.run.misread = true;
+    if (c.type === "simple") {
+      const name = /^([A-Za-z_]\w*)=/.exec(c.assigns[0]?.raw ?? "")?.[1];
+      if (name) this.run.misreadVars.push(name);
+      const command = c.words[0]?.lit;
+      if (command === "exit" || command === "return") throw new Exit(OK);
+    }
+    return c.type === "if" || c.type === "simple" || c.type === "test";
+  }
+  /** The target's failure is still in `$?`, and another command is about to replace it. */
+  overwrite(status, st) {
+    if (status.exempt && !st.optedOut) this.lose("and-list", "bash ignores `-e` for the left side of `&&`, and later commands replace the status");
+    else if (st.optedOut) this.lose("fallback", "`set +e` is in effect and the status is never read");
+    else this.lose("overwritten", "the shell runs without `-e` here, and later commands replace the status");
+  }
+  andOr(item, st, ignore) {
+    const last = item.rest.length - 1;
+    const lostBefore = this.run.cause !== null;
+    let status = this.pipeline(item.first, st, ignore || last >= 0);
+    if (last >= 0 && status.code === 1) status = { ...status, exempt: true };
+    if (!lostBefore && this.run.cause !== null && item.rest.some((r) => r.op === "||" && this.benign(r.pipeline))) {
+      this.run.cause = "fallback";
+      this.run.detail = "the `||` fallback succeeds";
+    }
+    item.rest.forEach(({ op, pipeline }, i) => {
+      if (op === "&&" !== (status.code === 0)) return;
+      if (op === "||" && status.fromTarget) {
+        const verdict = this.fallback(pipeline);
+        if (verdict === "handled") {
+          this.run.handled = true;
+          status = OK;
+          return;
+        }
+        if (verdict === "unknown") {
+          this.run.undecided ??= "the fallback command may report failure itself";
+          status = OK;
+          return;
+        }
+      }
+      const before = status;
+      try {
+        status = this.pipeline(pipeline, st, ignore || i < last);
+      } catch (e) {
+        if (op === "||" && before.fromTarget && e instanceof Exit && e.status.code === 0) this.lose("fallback", "the `||` fallback exits with 0");
+        throw e;
+      }
+      if (op === "||" && before.fromTarget) {
+        if (status.code === 0) this.lose("fallback", "the `||` fallback succeeds");
+        else status = { ...status, fromTarget: true };
+      }
+      if (i < last && status.code === 1) status = { ...status, exempt: true };
+    });
+    return status;
+  }
+  benign(p) {
+    return p.commands.every((c) => c.type === "simple" && c.words.length > 0 && BENIGN.has(c.words[0]?.lit ?? ""));
+  }
+  fallback(p) {
+    let handled = false;
+    let unknown = false;
+    for (const c of p.commands) visit(c, (x) => {
+      if (x.type === "test") {
+        if (/\$\?|PIPESTATUS/.test(x.raw)) handled = true;
+        return;
+      }
+      if (x.type !== "simple") return;
+      if (x.assigns.length > 0 || x.words.some((w) => /\$\?|PIPESTATUS/.test(w.raw))) handled = true;
+      if (x.redirs.some((r) => /GITHUB_(OUTPUT|ENV)/.test(r.target?.raw ?? ""))) handled = true;
+      const name = x.words[0]?.lit;
+      if (x.words.length > 0 && !(name && (BENIGN.has(name) || name === "exit" || name === "return" || name === "false" || this.funcs.has(name)))) unknown = true;
+    });
+    return handled ? "handled" : unknown ? "unknown" : "simulate";
+  }
+  pipeline(p, st, ignore) {
+    const holds = p.commands.some((c) => this.relevance(c).target);
+    const ranBefore = this.run.ran;
+    if (!holds) {
+      this.inspectBefore(p);
+    }
+    let status;
+    if (p.commands.length === 1 && p.commands[0]) {
+      status = this.command(p.commands[0], st, ignore || p.negated);
+      if (holds || this.run.ran !== ranBefore) {
+        this.run.hiddenByPipe = false;
+        this.run.pipestatusHasTarget = status.fromTarget;
+      } else {
+        this.run.hiddenByPipe = false;
+        this.run.pipestatusHasTarget = false;
+      }
+    } else {
+      const statuses = p.commands.map((c) => this.subshell(() => this.command(c, { ...st }, ignore)));
+      const failed = statuses.findIndex((s) => s.code === 1);
+      status = statuses[statuses.length - 1] ?? OK;
+      if (st.pipefail && failed >= 0) status = statuses.find((s) => s.code === 1) ?? status;
+      const at = statuses.findIndex((s) => s.fromTarget && s.code === 1);
+      this.run.pipestatusHasTarget = at >= 0;
+      this.run.hiddenByPipe = at >= 0 && status.code === 0;
+      if (at >= 0) {
+        for (const c of p.commands) this.collectLogs(c);
+        if (status.code === 0) {
+          const sinks = p.commands.slice(at + 1);
+          const opaque = sinks.find((c) => c.type !== "simple" || !isPassThrough(argvOf(c)));
+          if (opaque) this.run.undecided ??= "the pipeline ends in a command that may report failure itself";
+          else {
+            this.run.pipeOptedOut = st.optedOut;
+            this.lose("pipe", `the pipeline returns the status of \`${sinks.map((c) => c.words[0]?.raw ?? "").join(" | ")}\`, and pipefail is off`);
+          }
+        }
+      }
+      status = { ...status, exempt: false };
+    }
+    if (p.negated) {
+      if (status.fromTarget) this.run.handled = true;
+      return { code: status.code === 0 ? 1 : 0, fromTarget: false, exempt: true };
+    }
+    return status;
+  }
+  /** A command that does not contain the target may still read its status or its log. */
+  inspectBefore(p) {
+    if (!this.run.ran) return;
+    for (const c of p.commands) {
+      const raws = [];
+      let displayOnly = true;
+      visit(c, (x) => {
+        if (x.type === "test") {
+          raws.push(x.raw);
+          displayOnly = false;
+        }
+        if (x.type === "case") {
+          raws.push(x.word.raw);
+          displayOnly = false;
+        }
+        if (x.type === "simple") {
+          for (const w of [...x.assigns, ...x.words]) raws.push(w.raw);
+          for (const r of x.redirs) if (r.target && r.op.startsWith("<")) {
+            raws.push(r.target.raw);
+            displayOnly = false;
+          }
+          const name = x.words[0]?.lit ?? "";
+          if (!["cat", "echo", "printf", "tail", "head", "rm", "tee", "ls", "mv", "cp", "touch", "exit"].includes(name)) displayOnly = false;
+        }
+      });
+      const text = raws.join(" ");
+      if (/PIPESTATUS/.test(text) && this.run.pipestatusHasTarget) this.run.handled = true;
+      if (!displayOnly && [...this.run.logs].some((l) => text.includes(l))) this.run.handled = true;
+    }
+  }
+  collectLogs(c) {
+    const add = (w) => {
+      if (w && w.raw.length > 1 && !/GITHUB_|\/dev\/|^["']?-/.test(w.raw)) this.run.logs.add(w.lit ?? w.raw.replace(/["']/g, ""));
+    };
+    if (c.type === "simple") {
+      if (c.words[0]?.lit === "tee") c.words.slice(1).forEach(add);
+      for (const r of c.redirs) if (r.op.includes(">") && r.op !== ">&") add(r.target);
+    }
+  }
+  subshell(f) {
+    try {
+      return { ...f(), exempt: false };
+    } catch (e) {
+      if (e instanceof Exit || e instanceof Return) return { ...e.status, exempt: false };
+      throw e;
+    }
+  }
+  command(c, st, ignore) {
+    if (++this.steps > MAX_STEPS) throw OUT_OF_BUDGET;
+    switch (c.type) {
+      case "simple":
+        return this.simple(c, st, ignore);
+      case "test":
+        return c.subs.some((s) => this.holdsTarget(s)) ? this.tested(null, st) : OK;
+      case "func":
+        this.funcs.set(c.name, c.body);
+        return OK;
+      case "subshell":
+        return this.subshell(() => this.list(c.body, { ...st }, ignore));
+      case "brace":
+        return this.list(c.body, st, ignore);
+      case "if": {
+        for (const k of c.clauses) if (this.holdsTarget(k.cond)) return this.tested(k.cond, st);
+        const bodies = [...c.clauses.map((k) => k.body), ...c.otherwise ? [c.otherwise] : []];
+        return this.branches(c, bodies, c.otherwise === null, st, ignore);
+      }
+      case "case":
+        if (c.word.subs.some((s) => this.holdsTarget(s))) return this.tested(null, st);
+        return this.branches(c, c.bodies, true, st, ignore);
+      case "while":
+      case "for":
+        if (this.holdsTarget(c.cond)) return this.tested(c.cond, st);
+        return this.branches(c, [c.body], true, st, ignore);
+    }
+  }
+  tested(cond, st) {
+    if (cond) this.subshell(() => this.list(cond, { ...st }, true));
+    this.run.ran = true;
+    this.run.handled = true;
+    return OK;
+  }
+  branches(c, bodies, maySkip, st, ignore) {
+    const holding = bodies.find((b) => this.holdsTarget(b));
+    if (holding) return this.list(holding, st, ignore);
+    const rel = this.relevance(c);
+    if (!(this.run.ran ? rel.control : rel.options)) return OK;
+    const pick = this.choose(bodies.length + (maySkip ? 1 : 0));
+    const body = bodies[pick];
+    return body ? this.list(body, st, ignore) : OK;
+  }
+  simple(c, st, ignore) {
+    for (const w of [...c.assigns, ...c.words]) {
+      for (const p of w.procs) if (this.holdsTarget(p)) {
+        this.run.ran = true;
+        this.run.undecided ??= "it runs in a process substitution";
+      }
+      for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
+    }
+    if (c === this.target) {
+      this.run.ran = true;
+      this.collectLogs(c);
+      return { code: 1, fromTarget: true, exempt: false };
+    }
+    const argv = argvOf(c);
+    const name = argv[0] ?? "";
+    const arg = argv[1];
+    switch (name) {
+      case "":
+        return OK;
+      case "false":
+        return { code: 1, fromTarget: false, exempt: false };
+      case "exit":
+      case "return": {
+        const make = (s) => name === "exit" ? new Exit(s) : new Return(s);
+        if (arg === void 0 || c.words[1]?.raw === "$?") throw make(this.run.last);
+        if (arg === "0") throw make(OK);
+        if (arg === null) {
+          if (this.run.ran) this.run.handled = true;
+          throw make(OK);
+        }
+        throw make({ code: 1, fromTarget: false, exempt: false });
+      }
+      case "set":
+        this.setOptions(argv, st);
+        return OK;
+      case "trap":
+        if (argv.slice(2).some((a) => a === "ERR" || a === "EXIT")) st.trap = true;
+        return OK;
+      case "wait":
+        if (this.run.background && argv.length > 1) this.run.handled = true;
+        return OK;
+    }
+    const body = this.funcs.get(name);
+    if (body) {
+      if (++this.calls > 200) {
+        this.run.undecided ??= "recursive function";
+        return OK;
+      }
+      try {
+        return { ...this.command(body, st, ignore), exempt: false };
+      } catch (e) {
+        if (e instanceof Return) return { ...e.status, exempt: false };
+        throw e;
+      }
+    }
+    return OK;
+  }
+  substitution(c, w, s, st) {
+    const inner = { ...st, errexit: st.errexit && this.mode.substitutionInheritsErrexit };
+    const status = this.subshell(() => this.list(s, inner, false));
+    if (c.words.length === 0) {
+      const name2 = /^[A-Za-z_]\w*/.exec(w.raw)?.[0];
+      if (name2) this.run.logs.add(`$${name2}`).add(`\${${name2}`);
+      return status;
+    }
+    if (status.code === 0) return OK;
+    const name = c.words[0]?.lit ?? "";
+    if (name === "test" || name === "[" || name === "grep") this.run.handled = true;
+    else this.lose("overwritten", `it runs inside an argument of \`${name || "another command"}\`, whose own status is returned instead`);
+    return OK;
+  }
+  setOptions(argv, st) {
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i];
+      if (!a || !/^[-+]/.test(a) || a === "--") return;
+      const on = a.startsWith("-");
+      if (a.includes("e")) {
+        st.errexit = on;
+        st.optedOut = !on;
+      }
+      if (a.includes("o")) {
+        const option = argv[++i];
+        if (option === "pipefail") st.pipefail = on;
+        if (option === "errexit") {
+          st.errexit = on;
+          st.optedOut = !on;
+        }
+      }
+    }
+  }
+};
+function simulate(ast, target, mode) {
+  const sim = new Simulator(ast, target, mode);
+  const logs = /* @__PURE__ */ new Set();
+  let masked = null;
+  let reaches = false;
+  let handled = false;
+  let undecided = null;
+  let ran = false;
+  for (const { run, status } of sim.paths()) {
+    if (!run.ran) continue;
+    ran = true;
+    for (const l of run.logs) logs.add(l);
+    if (run.undecided) undecided ??= run.undecided;
+    else if (run.handled) handled = true;
+    else if (status.code === 1 && status.fromTarget) reaches = true;
+    else if (status.code === 1) undecided ??= "a later branch exits non-zero for another reason";
+    else if (run.cause === "pipe" && run.pipeOptedOut && !run.misread) masked ??= { cause: "fallback", detail: "`set +e` is in effect and the status is never read" };
+    else masked ??= {
+      cause: run.cause ?? "overwritten",
+      detail: (run.detail || "a later command replaces the status") + (run.misread ? "; the `$?` read afterwards is the status of the pipe's last command" : "")
+    };
+  }
+  const out = (o) => ({ ...o, logs: [...logs] });
+  if (!ran) return out({ kind: "undecided", reason: "no modelled path runs it" });
+  if (handled) return out({ kind: "handled" });
+  if (undecided !== null) return out({ kind: "undecided", reason: undecided });
+  if (reaches || masked === null) return out({ kind: "reaches" });
+  return out({ kind: "masked", ...masked });
+}
+
 // src/gates.ts
 var MAX_GRAPH_JOBS = 1e3;
 var quote = (s) => `\`${s.replace(/[`\r\n]/g, "'").slice(0, 120)}\``;
@@ -880,6 +1366,18 @@ function isNoop(job) {
     })));
   });
 }
+function hasVerdict(job) {
+  if (job.uses !== null) return true;
+  return job.steps.some((s) => {
+    const parsed = s.run === null ? null : parseShell(maskExpressions(String(s.run.value)));
+    let found = false;
+    if (parsed?.ok) walk(parsed.ast, (c) => {
+      if (c.type === "simple" && classify(argvOf(c)) !== null) found = true;
+    });
+    return found;
+  });
+}
+var usesAction = (job, action) => job.steps.some((s) => s.uses?.startsWith(action) === true);
 function ancestors(job, byId) {
   const seen = /* @__PURE__ */ new Set();
   const stack = [...job.needs];
@@ -909,7 +1407,8 @@ function matchesCheck(check, job) {
   }
   return false;
 }
-function propagate(order, failing, uses) {
+var reportedWhenSkipped = (check, job) => check === (job.name ?? job.id);
+function propagate(order, failing, uses, stepUses) {
   const result = /* @__PURE__ */ new Map();
   for (const job of order) {
     if (job.id === failing) {
@@ -927,7 +1426,9 @@ function propagate(order, failing, uses) {
     }
     const use = uses.get(job.id);
     const red = use !== void 0 && bad.some((n) => (use.all || use.results.has(n)) && (result.get(n) === "failure" || use.strict));
-    result.set(job.id, red ? "failure" : "success");
+    const downloads = usesAction(job, "actions/download-artifact");
+    const mayBeRed = bad.some((n) => stepUses.get(job.id)?.outputs.has(n) || downloads && order.some((j) => j.id === n && usesAction(j, "actions/upload-artifact")));
+    result.set(job.id, red || mayBeRed ? "failure" : "success");
   }
   return result;
 }
@@ -955,10 +1456,12 @@ function gateFindings(src, wf, required) {
   const byId = new Map(wf.jobs.map((j) => [j.id, j]));
   const out = [];
   const uses = new Map(wf.jobs.map((j) => [j.id, needsUse(src.scalars(j.node))]));
-  const requiredIds = /* @__PURE__ */ new Set();
-  for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) {
-    requiredIds.add(job.id);
-    matched.add(check);
+  const requiredIds = /* @__PURE__ */ new Map();
+  if (wf.guardsMerges) {
+    for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) {
+      requiredIds.set(job.id, [...requiredIds.get(job.id) ?? [], check]);
+      matched.add(check);
+    }
   }
   if (wf.guardsMerges) for (const job of wf.jobs) {
     if (job.needs.length === 0) continue;
@@ -973,7 +1476,7 @@ function gateFindings(src, wf, required) {
         message: `${quote(job.id)} only prints a message, so its purpose is to report on ${needs}; when one of them fails it is skipped, and a skipped check counts as passing if it is required.`,
         trace: [`a job in ${needs} fails`, `${quote(job.id)} has no status function in \`if:\`, so it is skipped`, "branch protection accepts skipped checks"]
       });
-      if (always && !use.all && use.results.size === 0) out.push({
+      if (always && !onlyAfterFailure(job.ifText) && !use.all && use.results.size === 0) out.push({
         rule: "VL203",
         job,
         message: `${quote(job.id)} always runs, only prints a message and never reads the results of ${needs}, so it cannot fail.`,
@@ -1001,15 +1504,22 @@ function gateFindings(src, wf, required) {
     const order = wf.jobs.length <= MAX_GRAPH_JOBS ? topological(wf.jobs) : null;
     if (order === null) return { findings: out, matched, skipped: "the job graph has a cycle or is too large, so required checks were not simulated" };
     const upstream = /* @__PURE__ */ new Set();
-    for (const id of requiredIds) {
+    for (const id of requiredIds.keys()) {
       const j = byId.get(id);
       if (j) for (const a of ancestors(j, byId)) upstream.add(a);
     }
+    const stepUses = new Map(wf.jobs.map((j) => [j.id, needsUse(j.steps.flatMap((s) => src.scalars(s.node)))]));
     for (const job of wf.jobs) {
       if (!upstream.has(job.id) || requiredIds.has(job.id) || job.toleratesFailure) continue;
-      const result = propagate(order, job.id, uses);
-      if ([...requiredIds].some((id) => result.get(id) === "failure")) continue;
-      const downstream = [...requiredIds].filter((id) => {
+      const result = propagate(order, job.id, uses, stepUses);
+      const blocks = ([id, checks]) => {
+        const j = byId.get(id);
+        return result.get(id) === "failure" || result.get(id) === "skipped" && j !== void 0 && !checks.every((c) => reportedWhenSkipped(c, j));
+      };
+      if ([...requiredIds].some(blocks)) continue;
+      const skips = wf.jobs.some((j) => result.get(j.id) === "skipped" && (requiredIds.has(j.id) || upstream.has(j.id)));
+      if (!skips && job.hasOutputs && !hasVerdict(job)) continue;
+      const downstream = [...requiredIds.keys()].filter((id) => {
         const j = byId.get(id);
         return j !== void 0 && ancestors(j, byId).has(job.id);
       });
@@ -1065,7 +1575,7 @@ var hasAnchor = (node) => (isScalar(node) || isCollection(node)) && !!node.ancho
 var BREAK = /* @__PURE__ */ Symbol("break visit");
 var SKIP = /* @__PURE__ */ Symbol("skip children");
 var REMOVE = /* @__PURE__ */ Symbol("remove node");
-function visit(node, visitor) {
+function visit2(node, visitor) {
   const visitor_ = initVisitor(visitor);
   if (isDocument(node)) {
     const cd = visit_(null, node.contents, visitor_, Object.freeze([node]));
@@ -1074,9 +1584,9 @@ function visit(node, visitor) {
   } else
     visit_(null, node, visitor_, Object.freeze([]));
 }
-visit.BREAK = BREAK;
-visit.SKIP = SKIP;
-visit.REMOVE = REMOVE;
+visit2.BREAK = BREAK;
+visit2.SKIP = SKIP;
+visit2.REMOVE = REMOVE;
 function visit_(key, node, visitor, path) {
   const ctrl = callVisitor(key, node, visitor, path);
   if (isNode(ctrl) || isPair(ctrl)) {
@@ -1355,7 +1865,7 @@ var Directives = class _Directives {
     let tagNames;
     if (doc && tagEntries.length > 0 && isNode(doc.contents)) {
       const tags = {};
-      visit(doc.contents, (_key, node) => {
+      visit2(doc.contents, (_key, node) => {
         if (isNode(node) && node.tag)
           tags[node.tag] = true;
       });
@@ -1385,7 +1895,7 @@ function anchorIsValid(anchor) {
 }
 function anchorNames(root) {
   const anchors = /* @__PURE__ */ new Set();
-  visit(root, {
+  visit2(root, {
     Value(_key, node) {
       if (node.anchor)
         anchors.add(node.anchor);
@@ -1555,7 +2065,7 @@ var Alias = class extends NodeBase {
       nodes = ctx.aliasResolveCache;
     } else {
       nodes = [];
-      visit(doc, {
+      visit2(doc, {
         Node: (_key, node) => {
           if (isAlias(node) || hasAnchor(node))
             nodes.push(node);
@@ -5663,15 +6173,15 @@ ${end.comment}` : end.comment;
 var BREAK2 = /* @__PURE__ */ Symbol("break visit");
 var SKIP2 = /* @__PURE__ */ Symbol("skip children");
 var REMOVE2 = /* @__PURE__ */ Symbol("remove item");
-function visit2(cst, visitor) {
+function visit3(cst, visitor) {
   if ("type" in cst && cst.type === "document")
     cst = { start: cst.start, value: cst.value };
   _visit(Object.freeze([]), cst, visitor);
 }
-visit2.BREAK = BREAK2;
-visit2.SKIP = SKIP2;
-visit2.REMOVE = REMOVE2;
-visit2.itemAtPath = (cst, path) => {
+visit3.BREAK = BREAK2;
+visit3.SKIP = SKIP2;
+visit3.REMOVE = REMOVE2;
+visit3.itemAtPath = (cst, path) => {
   let item = cst;
   for (const [field, index] of path) {
     const tok = item?.[field];
@@ -5682,8 +6192,8 @@ visit2.itemAtPath = (cst, path) => {
   }
   return item;
 };
-visit2.parentCollection = (cst, path) => {
-  const parent = visit2.itemAtPath(cst, path.slice(0, -1));
+visit3.parentCollection = (cst, path) => {
+  const parent = visit3.itemAtPath(cst, path.slice(0, -1));
   const field = path[path.length - 1][0];
   const coll = parent?.[field];
   if (coll && "items" in coll)
@@ -7386,6 +7896,7 @@ function templateMode(shell) {
     let pipefail = false;
     for (let i = 0; i < rest.length; i++) {
       const flag = rest[i] ?? "";
+      if (flag !== "{0}" && !flag.startsWith("-")) return { kind: "unsupported", name: base2 };
       if (!/^-[A-Za-z]+$/.test(flag)) continue;
       if (flag.includes("c")) return { kind: "unsupported", name: base2 };
       if (flag.includes("e")) errexit = true;
@@ -7629,7 +8140,10 @@ ${src[i + 1] ?? ""}@`, i + 2);
   return out;
 }
 function firstCommand(text) {
-  const rhs = text.slice(0, 4e3).replace(/^\$[\w:]{1,80}\s*=\s*/, "").replace(/^&\s*/, "");
+  const value = text.slice(0, 4e3).replace(/^\$[\w:]{1,80}\s*=\s*/, "");
+  const called = value.startsWith("&");
+  const rhs = value.replace(/^&\s*/, "");
+  if (!called && /^["'@$([{\d-]/.test(rhs)) return [];
   const segment = rhs.split(/\s*(?:\||&&|\|\||>|2>)/, 1)[0] ?? "";
   return segment.split(/\s+/).filter((t) => t !== "").slice(0, 200).map((t) => t.includes("$") || t.includes(OPAQUE) ? null : t.replace(/^["']|["']$/g, ""));
 }
@@ -7678,6 +8192,10 @@ function analyzePwsh(script) {
       if (BLOCK.test(later.text)) {
         if (/\b(exit|throw)\b/i.test(later.text)) {
           push("undecided", "a later block may fail the step");
+          return;
+        }
+        if (later.text.split(/[\n;{}]/).some((l) => isNative(firstCommand(l.trim())))) {
+          push("undecided", "a later block may replace $LASTEXITCODE");
           return;
         }
         continue;
@@ -7779,483 +8297,6 @@ function ruleById(id) {
   const r = BY_ID.get(id);
   if (!r) throw new Error(`unknown rule ${id}`);
   return r;
-}
-
-// src/shell/sim.ts
-var MAX_PATHS = 256;
-var MAX_STEPS = 2e5;
-var OK = { code: 0, fromTarget: false, exempt: false };
-var Exit = class {
-  constructor(status) {
-    this.status = status;
-  }
-  status;
-};
-var Return = class {
-  constructor(status) {
-    this.status = status;
-  }
-  status;
-};
-var OUT_OF_BUDGET = /* @__PURE__ */ Symbol("out of budget");
-function visit3(c, f) {
-  walk({ items: [{ first: { negated: false, commands: [c], start: 0, end: 0 }, rest: [], background: false, start: 0, end: 0 }] }, f);
-}
-function mentions(p, pattern) {
-  let hit = false;
-  for (const c of p.commands) visit3(c, (x) => {
-    if (x.type === "test") hit ||= pattern.test(x.raw);
-    if (x.type === "case") hit ||= pattern.test(x.word.raw);
-    if (x.type === "simple") hit ||= [...x.assigns, ...x.words].some((w) => pattern.test(w.raw));
-  });
-  return hit;
-}
-function argvOf(c) {
-  return c.words.map((w) => w.lit);
-}
-var Simulator = class {
-  constructor(ast, target, mode) {
-    this.ast = ast;
-    this.target = target;
-    this.mode = mode;
-    walk(ast, (c) => {
-      if (c.type === "func") this.funcNames.add(c.name);
-    });
-  }
-  ast;
-  target;
-  mode;
-  funcs = /* @__PURE__ */ new Map();
-  calls = 0;
-  steps = 0;
-  decisions = [];
-  cursor = 0;
-  widths = [];
-  relevantCache = /* @__PURE__ */ new Map();
-  run = this.fresh();
-  funcNames = /* @__PURE__ */ new Set();
-  fresh() {
-    return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: /* @__PURE__ */ new Set() };
-  }
-  /** Runs every branch combination, depth first, up to MAX_PATHS. */
-  *paths() {
-    this.decisions = [];
-    for (let n = 0; n < MAX_PATHS; n++) {
-      this.cursor = 0;
-      this.widths = [];
-      this.calls = 0;
-      this.funcs = /* @__PURE__ */ new Map();
-      this.run = this.fresh();
-      const st = { errexit: this.mode.errexit, pipefail: this.mode.pipefail, optedOut: false, trap: false };
-      let status;
-      try {
-        status = this.list(this.ast, st, false);
-      } catch (e) {
-        if (e instanceof Exit || e instanceof Return) status = e.status;
-        else if (e === OUT_OF_BUDGET) break;
-        else throw e;
-      }
-      if (this.run.ran && st.trap) this.run.handled = true;
-      yield { run: this.run, status, optedOut: st.optedOut };
-      const d = this.decisions.slice(0, this.widths.length);
-      while (d.length < this.widths.length) d.push(0);
-      while (d.length > 0 && (d[d.length - 1] ?? 0) + 1 >= (this.widths[d.length - 1] ?? 1)) d.pop();
-      if (d.length === 0) return;
-      d[d.length - 1] = (d[d.length - 1] ?? 0) + 1;
-      this.decisions = d;
-    }
-    this.run = { ...this.fresh(), ran: true, undecided: "too many branches to simulate" };
-    yield { run: this.run, status: OK, optedOut: false };
-  }
-  choose(width) {
-    const i = this.cursor++;
-    this.widths[i] = width;
-    return this.decisions[i] ?? 0;
-  }
-  relevance(c) {
-    const hit = this.relevantCache.get(c);
-    if (hit) return hit;
-    const r = { target: false, control: false, options: false };
-    visit3(c, (x) => {
-      if (x === this.target) r.target = true;
-      if (x.type === "simple") {
-        const name = x.words[0]?.lit;
-        if (name === "exit" || name === "return" || name === "set" || name === "exec" || name === "wait" || name && this.funcNames.has(name)) r.control = true;
-        if (name === "set" || name === "trap") r.options = true;
-        if (x.words.some((w) => /\$\?|PIPESTATUS/.test(w.raw)) || x.assigns.some((w) => /\$\?|PIPESTATUS/.test(w.raw))) r.control = true;
-      }
-      if (x.type === "test" && /\$\?|PIPESTATUS/.test(x.raw)) r.control = true;
-    });
-    this.relevantCache.set(c, r);
-    return r;
-  }
-  holdsTarget(l) {
-    return l !== null && l.items.some((i) => [i.first, ...i.rest.map((r) => r.pipeline)].some((p) => p.commands.some((c) => this.relevance(c).target)));
-  }
-  lose(cause, detail) {
-    if (this.run.cause === null) {
-      this.run.cause = cause;
-      this.run.detail = detail;
-    }
-  }
-  list(l, st, ignore) {
-    let status = OK;
-    for (const item of l.items) {
-      if (status.fromTarget && status.code === 1) {
-        if (mentions(item.first, /\$\?/)) this.run.handled = true;
-        else this.overwrite(status, st);
-      }
-      if (this.misreads(item)) {
-        status = OK;
-        this.run.last = OK;
-        continue;
-      }
-      if (item.background) {
-        const holds = this.holdsTarget({ items: [item] });
-        if (holds) {
-          this.run.ran = true;
-          this.run.background = true;
-          this.lose("overwritten", "it runs in the background and nothing waits on its pid");
-        }
-        status = OK;
-        continue;
-      }
-      status = this.andOr(item, st, ignore);
-      this.run.last = status;
-      if (status.code === 1 && st.errexit && !ignore && !status.exempt) throw new Exit(status);
-    }
-    return status;
-  }
-  /**
-   * `V | tee log; rc=$?` reads tee's status, not V's. The value is known to be 0, so conditions on it are
-   * false and the item is skipped, unless it ends the script or looks at PIPESTATUS as well.
-   */
-  misreads(item) {
-    const stale = this.run.misreadVars.some((v) => mentions(item.first, new RegExp(`\\$\\{?${v}\\b`)));
-    if (!stale && !(this.run.hiddenByPipe && mentions(item.first, /\$\?/))) return false;
-    const c = item.first.commands[0];
-    if (c === void 0 || mentions(item.first, /PIPESTATUS/) || this.relevance(c).target) return false;
-    this.run.misread = true;
-    if (c.type === "simple") {
-      const name = /^([A-Za-z_]\w*)=/.exec(c.assigns[0]?.raw ?? "")?.[1];
-      if (name) this.run.misreadVars.push(name);
-      const command = c.words[0]?.lit;
-      if (command === "exit" || command === "return") throw new Exit(OK);
-    }
-    return c.type === "if" || c.type === "simple" || c.type === "test";
-  }
-  /** The target's failure is still in `$?`, and another command is about to replace it. */
-  overwrite(status, st) {
-    if (status.exempt && !st.optedOut) this.lose("and-list", "bash ignores `-e` for the left side of `&&`, and later commands replace the status");
-    else if (st.optedOut) this.lose("fallback", "`set +e` is in effect and the status is never read");
-    else this.lose("overwritten", "the shell runs without `-e` here, and later commands replace the status");
-  }
-  andOr(item, st, ignore) {
-    const last = item.rest.length - 1;
-    const lostBefore = this.run.cause !== null;
-    let status = this.pipeline(item.first, st, ignore || last >= 0);
-    if (last >= 0 && status.code === 1) status = { ...status, exempt: true };
-    if (!lostBefore && this.run.cause !== null && item.rest.some((r) => r.op === "||" && this.benign(r.pipeline))) {
-      this.run.cause = "fallback";
-      this.run.detail = "the `||` fallback succeeds";
-    }
-    item.rest.forEach(({ op, pipeline }, i) => {
-      if (op === "&&" !== (status.code === 0)) return;
-      if (op === "||" && status.fromTarget) {
-        const verdict = this.fallback(pipeline);
-        if (verdict === "handled") {
-          this.run.handled = true;
-          status = OK;
-          return;
-        }
-        if (verdict === "unknown") {
-          this.run.undecided ??= "the fallback command may report failure itself";
-          status = OK;
-          return;
-        }
-      }
-      const before = status;
-      status = this.pipeline(pipeline, st, ignore || i < last);
-      if (op === "||" && before.fromTarget) {
-        if (status.code === 0) this.lose("fallback", "the `||` fallback succeeds");
-        else status = { ...status, fromTarget: true };
-      }
-      if (i < last && status.code === 1) status = { ...status, exempt: true };
-    });
-    return status;
-  }
-  benign(p) {
-    return p.commands.every((c) => c.type === "simple" && c.words.length > 0 && BENIGN.has(c.words[0]?.lit ?? ""));
-  }
-  fallback(p) {
-    let handled = false;
-    let unknown = false;
-    for (const c of p.commands) visit3(c, (x) => {
-      if (x.type === "test") {
-        if (/\$\?|PIPESTATUS/.test(x.raw)) handled = true;
-        return;
-      }
-      if (x.type !== "simple") return;
-      if (x.assigns.length > 0 || x.words.some((w) => /\$\?|PIPESTATUS/.test(w.raw))) handled = true;
-      if (x.redirs.some((r) => /GITHUB_(OUTPUT|ENV)/.test(r.target?.raw ?? ""))) handled = true;
-      const name = x.words[0]?.lit;
-      if (x.words.length > 0 && !(name && (BENIGN.has(name) || name === "exit" || name === "return" || name === "false" || this.funcs.has(name)))) unknown = true;
-    });
-    return handled ? "handled" : unknown ? "unknown" : "simulate";
-  }
-  pipeline(p, st, ignore) {
-    const holds = p.commands.some((c) => this.relevance(c).target);
-    const ranBefore = this.run.ran;
-    if (!holds) {
-      this.inspectBefore(p);
-    }
-    let status;
-    if (p.commands.length === 1 && p.commands[0]) {
-      status = this.command(p.commands[0], st, ignore || p.negated);
-      if (holds || this.run.ran !== ranBefore) {
-        this.run.hiddenByPipe = false;
-        this.run.pipestatusHasTarget = status.fromTarget;
-      } else {
-        this.run.hiddenByPipe = false;
-        this.run.pipestatusHasTarget = false;
-      }
-    } else {
-      const statuses = p.commands.map((c) => this.subshell(() => this.command(c, { ...st }, ignore)));
-      const failed = statuses.findIndex((s) => s.code === 1);
-      status = statuses[statuses.length - 1] ?? OK;
-      if (st.pipefail && failed >= 0) status = statuses.find((s) => s.code === 1) ?? status;
-      const at = statuses.findIndex((s) => s.fromTarget && s.code === 1);
-      this.run.pipestatusHasTarget = at >= 0;
-      this.run.hiddenByPipe = at >= 0 && status.code === 0;
-      if (at >= 0) {
-        for (const c of p.commands) this.collectLogs(c);
-        if (status.code === 0) {
-          const sinks = p.commands.slice(at + 1);
-          const opaque = sinks.find((c) => c.type !== "simple" || !isPassThrough(argvOf(c)));
-          if (opaque) this.run.undecided ??= "the pipeline ends in a command that may report failure itself";
-          else {
-            this.run.pipeOptedOut = st.optedOut;
-            this.lose("pipe", `the pipeline returns the status of \`${sinks.map((c) => c.words[0]?.raw ?? "").join(" | ")}\`, and pipefail is off`);
-          }
-        }
-      }
-      status = { ...status, exempt: false };
-    }
-    if (p.negated) {
-      if (status.fromTarget) this.run.handled = true;
-      return { code: status.code === 0 ? 1 : 0, fromTarget: false, exempt: true };
-    }
-    return status;
-  }
-  /** A command that does not contain the target may still read its status or its log. */
-  inspectBefore(p) {
-    if (!this.run.ran) return;
-    for (const c of p.commands) {
-      const raws = [];
-      let displayOnly = true;
-      visit3(c, (x) => {
-        if (x.type === "test") {
-          raws.push(x.raw);
-          displayOnly = false;
-        }
-        if (x.type === "case") {
-          raws.push(x.word.raw);
-          displayOnly = false;
-        }
-        if (x.type === "simple") {
-          for (const w of [...x.assigns, ...x.words]) raws.push(w.raw);
-          for (const r of x.redirs) if (r.target && r.op.startsWith("<")) {
-            raws.push(r.target.raw);
-            displayOnly = false;
-          }
-          const name = x.words[0]?.lit ?? "";
-          if (!["cat", "echo", "printf", "tail", "head", "rm", "tee", "ls", "mv", "cp", "touch", "exit"].includes(name)) displayOnly = false;
-        }
-      });
-      const text = raws.join(" ");
-      if (/PIPESTATUS/.test(text) && this.run.pipestatusHasTarget) this.run.handled = true;
-      if (!displayOnly && [...this.run.logs].some((l) => text.includes(l))) this.run.handled = true;
-    }
-  }
-  collectLogs(c) {
-    const add = (w) => {
-      if (w && w.raw.length > 1 && !/GITHUB_|\/dev\/|^["']?-/.test(w.raw)) this.run.logs.add(w.lit ?? w.raw.replace(/["']/g, ""));
-    };
-    if (c.type === "simple") {
-      if (c.words[0]?.lit === "tee") c.words.slice(1).forEach(add);
-      for (const r of c.redirs) if (r.op.includes(">") && r.op !== ">&") add(r.target);
-    }
-  }
-  subshell(f) {
-    try {
-      return { ...f(), exempt: false };
-    } catch (e) {
-      if (e instanceof Exit || e instanceof Return) return { ...e.status, exempt: false };
-      throw e;
-    }
-  }
-  command(c, st, ignore) {
-    if (++this.steps > MAX_STEPS) throw OUT_OF_BUDGET;
-    switch (c.type) {
-      case "simple":
-        return this.simple(c, st, ignore);
-      case "test":
-        return c.subs.some((s) => this.holdsTarget(s)) ? this.tested(null, st) : OK;
-      case "func":
-        this.funcs.set(c.name, c.body);
-        return OK;
-      case "subshell":
-        return this.subshell(() => this.list(c.body, { ...st }, ignore));
-      case "brace":
-        return this.list(c.body, st, ignore);
-      case "if": {
-        for (const k of c.clauses) if (this.holdsTarget(k.cond)) return this.tested(k.cond, st);
-        const bodies = [...c.clauses.map((k) => k.body), ...c.otherwise ? [c.otherwise] : []];
-        return this.branches(c, bodies, c.otherwise === null, st, ignore);
-      }
-      case "case":
-        if (c.word.subs.some((s) => this.holdsTarget(s))) return this.tested(null, st);
-        return this.branches(c, c.bodies, true, st, ignore);
-      case "while":
-      case "for":
-        if (this.holdsTarget(c.cond)) return this.tested(c.cond, st);
-        return this.branches(c, [c.body], true, st, ignore);
-    }
-  }
-  tested(cond, st) {
-    if (cond) this.subshell(() => this.list(cond, { ...st }, true));
-    this.run.ran = true;
-    this.run.handled = true;
-    return OK;
-  }
-  branches(c, bodies, maySkip, st, ignore) {
-    const holding = bodies.find((b) => this.holdsTarget(b));
-    if (holding) return this.list(holding, st, ignore);
-    const rel = this.relevance(c);
-    if (!(this.run.ran ? rel.control : rel.options)) return OK;
-    const pick = this.choose(bodies.length + (maySkip ? 1 : 0));
-    const body = bodies[pick];
-    return body ? this.list(body, st, ignore) : OK;
-  }
-  simple(c, st, ignore) {
-    for (const w of [...c.assigns, ...c.words]) {
-      for (const p of w.procs) if (this.holdsTarget(p)) {
-        this.run.ran = true;
-        this.run.undecided ??= "it runs in a process substitution";
-      }
-      for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
-    }
-    if (c === this.target) {
-      this.run.ran = true;
-      this.collectLogs(c);
-      return { code: 1, fromTarget: true, exempt: false };
-    }
-    const argv = argvOf(c);
-    const name = argv[0] ?? "";
-    const arg = argv[1];
-    switch (name) {
-      case "":
-        return OK;
-      case "false":
-        return { code: 1, fromTarget: false, exempt: false };
-      case "exit":
-      case "return": {
-        const make = (s) => name === "exit" ? new Exit(s) : new Return(s);
-        if (arg === void 0 || c.words[1]?.raw === "$?") throw make(this.run.last);
-        if (arg === "0") throw make(OK);
-        if (arg === null) {
-          if (this.run.ran) this.run.handled = true;
-          throw make(OK);
-        }
-        throw make({ code: 1, fromTarget: false, exempt: false });
-      }
-      case "set":
-        this.setOptions(argv, st);
-        return OK;
-      case "trap":
-        if (argv.slice(2).some((a) => a === "ERR" || a === "EXIT")) st.trap = true;
-        return OK;
-      case "wait":
-        if (this.run.background && argv.length > 1) this.run.handled = true;
-        return OK;
-    }
-    const body = this.funcs.get(name);
-    if (body) {
-      if (++this.calls > 200) {
-        this.run.undecided ??= "recursive function";
-        return OK;
-      }
-      try {
-        return { ...this.command(body, st, ignore), exempt: false };
-      } catch (e) {
-        if (e instanceof Return) return { ...e.status, exempt: false };
-        throw e;
-      }
-    }
-    return OK;
-  }
-  substitution(c, w, s, st) {
-    const inner = { ...st, errexit: st.errexit && this.mode.substitutionInheritsErrexit };
-    const status = this.subshell(() => this.list(s, inner, false));
-    if (c.words.length === 0) {
-      const name2 = /^[A-Za-z_]\w*/.exec(w.raw)?.[0];
-      if (name2) this.run.logs.add(`$${name2}`).add(`\${${name2}`);
-      return status;
-    }
-    if (status.code === 0) return OK;
-    const name = c.words[0]?.lit ?? "";
-    if (name === "test" || name === "[" || name === "grep") this.run.handled = true;
-    else this.lose("overwritten", `it runs inside an argument of \`${name || "another command"}\`, whose own status is returned instead`);
-    return OK;
-  }
-  setOptions(argv, st) {
-    for (let i = 1; i < argv.length; i++) {
-      const a = argv[i];
-      if (!a || !/^[-+]/.test(a) || a === "--") return;
-      const on = a.startsWith("-");
-      if (a.includes("e")) {
-        st.errexit = on;
-        st.optedOut = !on;
-      }
-      if (a.includes("o")) {
-        const option = argv[++i];
-        if (option === "pipefail") st.pipefail = on;
-        if (option === "errexit") {
-          st.errexit = on;
-          st.optedOut = !on;
-        }
-      }
-    }
-  }
-};
-function simulate(ast, target, mode) {
-  const sim = new Simulator(ast, target, mode);
-  const logs = /* @__PURE__ */ new Set();
-  let masked = null;
-  let reaches = false;
-  let handled = false;
-  let undecided = null;
-  let ran = false;
-  for (const { run, status } of sim.paths()) {
-    if (!run.ran) continue;
-    ran = true;
-    for (const l of run.logs) logs.add(l);
-    if (run.undecided) undecided ??= run.undecided;
-    else if (run.handled) handled = true;
-    else if (status.code === 1 && status.fromTarget) reaches = true;
-    else if (status.code === 1) undecided ??= "a later branch exits non-zero for another reason";
-    else if (run.cause === "pipe" && run.pipeOptedOut && !run.misread) masked ??= { cause: "fallback", detail: "`set +e` is in effect and the status is never read" };
-    else masked ??= {
-      cause: run.cause ?? "overwritten",
-      detail: (run.detail || "a later command replaces the status") + (run.misread ? "; the `$?` read afterwards is the status of the pipe's last command" : "")
-    };
-  }
-  const out = (o) => ({ ...o, logs: [...logs] });
-  if (!ran) return out({ kind: "undecided", reason: "no modelled path runs it" });
-  if (handled) return out({ kind: "handled" });
-  if (undecided !== null) return out({ kind: "undecided", reason: undecided });
-  if (reaches || masked === null) return out({ kind: "reaches" });
-  return out({ kind: "masked", ...masked });
 }
 
 // src/version.ts

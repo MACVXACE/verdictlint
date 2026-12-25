@@ -47,7 +47,8 @@ const SUB = new Map<string, Record<string, Kind>>(Object.entries({
   docker: { build: "build" },
 } satisfies Record<string, Record<string, Kind>>));
 const RUNNERS = new Map([["npm", ["run", "run-script"]], ["yarn", ["run"]], ["pnpm", ["run"]], ["bun", ["run"]]]);
-const NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^print-/;
+const NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^(print|echo|list|show|stop|start|clean|install|setup|fmt|format|fix)[-_:.]|(^|[-_:.])get[-_:.]/;
+const FIXER_SCRIPT = /(^|[:_-])(fix|write)($|[:_-])/;
 /** Invocations that print information or rewrite files instead of judging them. */
 const NOT_A_CHECK = new Set(["--version", "-version", "-V", "--help", "-h", "--fix", "--write", "--fix-only", "--autocorrect"]);
 
@@ -104,7 +105,7 @@ export function unwrap(argv: Argv): Argv {
 export function classify(argv: Argv): Verdict | null {
   const a = unwrap(argv);
   const name = base(a[0]);
-  if (name === "" || a.some((x) => x !== null && NOT_A_CHECK.has(x))) return null;
+  if (name === "" || a.some((x) => x !== null && (NOT_A_CHECK.has(x) || /^[-/]{1,2}getProperty:/i.test(x)))) return null;
   const positional = a.slice(1).filter((x): x is string => x !== null && !x.startsWith("-") && !x.startsWith("+"));
   const first = positional[0];
 
@@ -132,9 +133,10 @@ export function classify(argv: Argv): Verdict | null {
   const runners = RUNNERS.get(name);
   if (runners && first !== undefined && runners.includes(first)) {
     const script = positional[1];
-    if (script === undefined || !SCRIPT_NAME.test(script)) return null;
+    if (script === undefined || !SCRIPT_NAME.test(script) || FIXER_SCRIPT.test(script)) return null;
     return { label: `${name} run ${script}`, kind: /lint/.test(script) ? "lint" : /typ|tsc/.test(script) ? "types" : /build|compile/.test(script) ? "build" : "test" };
   }
+  if (name === "cargo" && first === "deny" && ["list", "init", "fetch"].includes(positional[1] ?? "")) return null;
   const subs = SUB.get(name);
   const sub = name === "cargo" ? positional.find((p) => !p.startsWith("+")) : first;
   if (subs && sub !== undefined && Object.hasOwn(subs, sub)) return { label: `${name} ${sub}`, kind: subs[sub] ?? "test" };

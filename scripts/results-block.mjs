@@ -21,7 +21,7 @@ export async function resultsBlock() {
   const row = (cells) => `| ${cells.join(" | ")} |`;
   const cmp = c.comparison;
   return `${START}
-Measured on ${c.date} over ${num(c.all.files)} workflow files from ${num(c.all.withWorkflows)} public repositories, none of which were used to tune the rules.
+Measured on ${c.date} over ${num(c.all.files)} workflow files from ${num(c.all.withWorkflows)} public repositories. The repositories used for the first round of tuning are not among them. False positives found in this sample were fixed before the final count.
 
 ${row(["Repositories with at least one finding", "Over 5,000 stars", "100 to 1,000 stars", "Both"])}
 |---|---:|---:|---:|
@@ -30,7 +30,8 @@ ${row(["**Any error-level finding**", ...s.map((x) => `**${num(x.withErrorFindin
 ${RULES.filter((r) => r.id !== "VL205").map((r) => row([`\`${r.id}\` ${r.name}${r.severity === "warning" ? " (warning)" : ""}`, ...s.map((x) => num(x.rules[r.id].repositories))])).join("\n")}
 
 - **Merge gates.** ${num(c.all.gates.withMatchedJobs)} of these repositories publish required checks that match a job in their pull request workflows. In ${num(c.all.gates.withHole)} of them (${c.all.gates.withHolePct}%), at least one upstream job can fail while every required check stays green or skipped (\`VL205\`).
-- **Precision.** The author read ${c.review.errors.reviewed} error-level findings by hand: ${c.review.errors.correct} were correct (${c.review.errors.precisionPct}%), and ${c.review.errors.worthFixing} (${c.review.errors.worthFixingPct}%) looked worth fixing.
+- **Real runs.** Among pull request runs in which only a \`VL205\` job failed, ${num(c.gateOracle.runs)} runs in ${num(c.gateOracle.repositories)} repositories showed the state of the required checks. ${c.gateOracle.requiredCheckRedOrMissing === 0 ? "None" : num(c.gateOracle.requiredCheckRedOrMissing)} had a red or missing required check. This is a small check, not proof.
+- **Precision.** On ${num(c.review.freshRepositories)} further repositories, fetched after the rules were tuned, all ${c.review.fresh.reviewed} error-level findings were reviewed one by one: ${c.review.fresh.correct} were correct (${c.review.fresh.precisionPct}%), and ${c.review.fresh.worthFixing} (${c.review.fresh.worthFixingPct}%) looked worth fixing. The first census run had been worse: ${c.review.firstRun.correct} of ${c.review.firstRun.reviewed} (${c.review.firstRun.precisionPct}%), mostly because of how GitHub names skipped matrix jobs. Those errors are now regression tests, and the table uses the corrected engine. The reviewer was the AI assistant that helped build the tool, not the maintainers of the repositories.
 - **Why not grep.** Searching for test commands piped into \`tee\`, \`tail\` and similar finds ${num(c.all.piped.total)} places. ${num(c.all.piped.masked)} of them lose the exit status.
 - **Other linters.** On the lines behind ${num(cmp.findings)} error-level findings, actionlint ${cmp.actionlint.version} (with shellcheck ${cmp.actionlint.shellcheck}) reported something on ${num(cmp.actionlint.onSameLine)}, and zizmor ${cmp.zizmor.version} on ${num(cmp.zizmor.onSameLine)}. Their rule names are in \`results/comparison.json\`.
 - **Speed.** ${b.engine.typical.median_ms} ms for a typical file and ${b.engine["one 1 MB file"].median_ms} ms for a 1 MB file (median, ${b.machine}, Node ${b.node}, ${b.date}). A CLI run including start-up takes ${b.cli_typical_file.median_ms} ms.

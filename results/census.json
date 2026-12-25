@@ -1,0 +1,300 @@
+{
+ "engine": "0.1.0",
+ "date": "2026-12-25",
+ "truncatedFiles": 0,
+ "all": {
+  "repositories": 1200,
+  "withWorkflows": 1042,
+  "files": 8797,
+  "coverage": {
+   "files": 8797,
+   "unparsedFiles": 5,
+   "jobs": 19018,
+   "scripts": 52254,
+   "analyzed": 51666,
+   "inconclusive": 103,
+   "unsupportedShell": 475,
+   "unparsed": 10,
+   "verdictCommands": 10399,
+   "reachesStep": 9920,
+   "handled": 215,
+   "masked": 125,
+   "undecided": 139,
+   "assumedShell": 2267,
+   "reusableCalls": 2219
+  },
+  "withErrorFinding": 31,
+  "withErrorFindingPct": 3,
+  "rules": {
+   "VL101": {
+    "findings": 5,
+    "repositories": 4
+   },
+   "VL102": {
+    "findings": 4,
+    "repositories": 4
+   },
+   "VL103": {
+    "findings": 1,
+    "repositories": 1
+   },
+   "VL104": {
+    "findings": 63,
+    "repositories": 19
+   },
+   "VL105": {
+    "findings": 52,
+    "repositories": 22
+   },
+   "VL106": {
+    "findings": 23,
+    "repositories": 19
+   },
+   "VL201": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL202": {
+    "findings": 6,
+    "repositories": 5
+   },
+   "VL203": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL204": {
+    "findings": 1,
+    "repositories": 1
+   }
+  },
+  "piped": {
+   "total": 146,
+   "masked": 5,
+   "maskedPct": 3.4
+  },
+  "gates": {
+   "withRequiredChecks": 348,
+   "withMatchedJobs": 290,
+   "withHole": 27,
+   "withHolePct": 9.3,
+   "jobs": 88
+  }
+ },
+ "popular": {
+  "repositories": 600,
+  "withWorkflows": 550,
+  "files": 6748,
+  "coverage": {
+   "files": 6748,
+   "unparsedFiles": 0,
+   "jobs": 15218,
+   "scripts": 42152,
+   "analyzed": 41693,
+   "inconclusive": 90,
+   "unsupportedShell": 359,
+   "unparsed": 10,
+   "verdictCommands": 7968,
+   "reachesStep": 7559,
+   "handled": 187,
+   "masked": 96,
+   "undecided": 126,
+   "assumedShell": 2086,
+   "reusableCalls": 1804
+  },
+  "withErrorFinding": 20,
+  "withErrorFindingPct": 3.6,
+  "rules": {
+   "VL101": {
+    "findings": 4,
+    "repositories": 3
+   },
+   "VL102": {
+    "findings": 3,
+    "repositories": 3
+   },
+   "VL103": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL104": {
+    "findings": 57,
+    "repositories": 15
+   },
+   "VL105": {
+    "findings": 32,
+    "repositories": 14
+   },
+   "VL106": {
+    "findings": 17,
+    "repositories": 14
+   },
+   "VL201": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL202": {
+    "findings": 4,
+    "repositories": 4
+   },
+   "VL203": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL204": {
+    "findings": 0,
+    "repositories": 0
+   }
+  },
+  "piped": {
+   "total": 142,
+   "masked": 4,
+   "maskedPct": 2.8
+  },
+  "gates": {
+   "withRequiredChecks": 218,
+   "withMatchedJobs": 179,
+   "withHole": 22,
+   "withHolePct": 12.3,
+   "jobs": 83
+  }
+ },
+ "mid": {
+  "repositories": 600,
+  "withWorkflows": 492,
+  "files": 2049,
+  "coverage": {
+   "files": 2049,
+   "unparsedFiles": 5,
+   "jobs": 3800,
+   "scripts": 10102,
+   "analyzed": 9973,
+   "inconclusive": 13,
+   "unsupportedShell": 116,
+   "unparsed": 0,
+   "verdictCommands": 2431,
+   "reachesStep": 2361,
+   "handled": 28,
+   "masked": 29,
+   "undecided": 13,
+   "assumedShell": 181,
+   "reusableCalls": 415
+  },
+  "withErrorFinding": 11,
+  "withErrorFindingPct": 2.2,
+  "rules": {
+   "VL101": {
+    "findings": 1,
+    "repositories": 1
+   },
+   "VL102": {
+    "findings": 1,
+    "repositories": 1
+   },
+   "VL103": {
+    "findings": 1,
+    "repositories": 1
+   },
+   "VL104": {
+    "findings": 6,
+    "repositories": 4
+   },
+   "VL105": {
+    "findings": 20,
+    "repositories": 8
+   },
+   "VL106": {
+    "findings": 6,
+    "repositories": 5
+   },
+   "VL201": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL202": {
+    "findings": 2,
+    "repositories": 1
+   },
+   "VL203": {
+    "findings": 0,
+    "repositories": 0
+   },
+   "VL204": {
+    "findings": 1,
+    "repositories": 1
+   }
+  },
+  "piped": {
+   "total": 4,
+   "masked": 1,
+   "maskedPct": 25
+  },
+  "gates": {
+   "withRequiredChecks": 130,
+   "withMatchedJobs": 111,
+   "withHole": 5,
+   "withHolePct": 4.5,
+   "jobs": 5
+  }
+ },
+ "review": {
+  "freshRepositories": 376,
+  "fresh": {
+   "reviewed": 58,
+   "correct": 55,
+   "precisionPct": 94.8,
+   "worthFixing": 33,
+   "worthFixingPct": 56.9
+  },
+  "firstRun": {
+   "reviewed": 208,
+   "correct": 166,
+   "precisionPct": 79.8,
+   "worthFixing": 148,
+   "worthFixingPct": 71.2
+  },
+  "firstRunWarnings": {
+   "reviewed": 44,
+   "correct": 44,
+   "precisionPct": 100,
+   "worthFixing": 12,
+   "worthFixingPct": 27.3
+  }
+ },
+ "comparison": {
+  "findings": 63,
+  "files": 35,
+  "rules": [
+   "VL101",
+   "VL102",
+   "VL103",
+   "VL105",
+   "VL201",
+   "VL203",
+   "VL204"
+  ],
+  "actionlint": {
+   "version": "1.7.12",
+   "shellcheck": "0.12.0",
+   "onSameLine": 0,
+   "rulesOnSameLine": {}
+  },
+  "zizmor": {
+   "version": "1.33.1",
+   "persona": "auditor",
+   "offline": true,
+   "onSameLine": 6,
+   "rulesOnSameLine": {
+    "template-injection": 6
+   }
+  }
+ },
+ "gateOracle": {
+  "date": "2026-12-25",
+  "flaggedWorkflows": 43,
+  "runs": 21,
+  "repositories": 4,
+  "requiredCheckRedOrMissing": 0,
+  "excludedOlderWorkflow": 1,
+  "unreadable": 2
+ }
+}

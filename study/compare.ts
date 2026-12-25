@@ -34,7 +34,9 @@ const a = spawnSync(actionlint, ["-shellcheck", shellcheck, "-pyflakes", "", "-f
 for (const x of JSON.parse(a.stdout) as { filepath: string; line: number; kind: string; message: string }[]) {
   // actionlint reports shellcheck issues at the `run:` line and gives the script position in the message.
   const inner = /^shellcheck reported issue in this script: (SC\d+):\w+:(\d+):/.exec(x.message);
-  add("actionlint", x.filepath, x.line + (inner ? Number(inner[2]) : 0), inner?.[1] ?? x.kind);
+  // `run: cmd` starts on that line and `run: |` on the next, so both candidates are counted.
+  if (inner) { add("actionlint", x.filepath, x.line + Number(inner[2]) - 1, inner[1] ?? ""); add("actionlint", x.filepath, x.line + Number(inner[2]), inner[1] ?? ""); }
+  else add("actionlint", x.filepath, x.line, x.kind);
 }
 let zizmorFiles = 0;
 for (let i = 0; i < all.length; i += 40) {
@@ -58,7 +60,7 @@ const tool = (name: string) => {
     if (rules.size > 0) sameLine++;
     for (const r of rules) kinds[r] = (kinds[r] ?? 0) + 1;
   }
-  return { reports: [...(reported[name]?.values() ?? [])].flat().length, onSameLine: sameLine, rulesOnSameLine: Object.fromEntries(Object.entries(kinds).sort(([x], [y]) => (x < y ? -1 : 1))) };
+  return { onSameLine: sameLine, rulesOnSameLine: Object.fromEntries(Object.entries(kinds).sort(([x], [y]) => (x < y ? -1 : 1))) };
 };
 const out = {
   findings: findings.length, files: all.length, rules: RULES.filter((r) => r.severity === "error" && r.id !== "VL205").map((r) => r.id),

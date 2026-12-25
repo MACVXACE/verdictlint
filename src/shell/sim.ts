@@ -230,7 +230,13 @@ class Simulator {
         if (verdict === "unknown") { this.run.undecided ??= "the fallback command may report failure itself"; status = OK; return; }
       }
       const before = status;
-      status = this.pipeline(pipeline, st, ignore || i < last);
+      try {
+        status = this.pipeline(pipeline, st, ignore || i < last);
+      } catch (e) {
+        // `|| exit 0` is as deliberate as `|| true`.
+        if (op === "||" && before.fromTarget && e instanceof Exit && e.status.code === 0) this.lose("fallback", "the `||` fallback exits with 0");
+        throw e;
+      }
       if (op === "||" && before.fromTarget) {
         if (status.code === 0) this.lose("fallback", "the `||` fallback succeeds");
         else status = { ...status, fromTarget: true };

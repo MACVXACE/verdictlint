@@ -68,5 +68,38 @@ Build/test piped to `tee` in 15 repos, but most already set pipefail or read PIP
 3. **Hidden edge:** the piped log is grepped later and the step fails by hand. → log-consumed-later exclusion, in the spec matrix.
 4. **Upgrade:** differential test of the exit-status model against real bash and pwsh, and of the parser against shfmt's AST.
 
+## Gate 2: specification (done)
+`SPEC.md` and `tests/parity/spec.json` were committed before any engine code (`eb9452a`). Every later rule change added its case first.
+
+### Gate 2 red team
+1. **Weakest component:** the shell model. It is compared with real bash, sh and PowerShell on generated scripts.
+2. **Kill mode:** noise on deliberate `|| true`. Those are warnings and do not fail a build without `--strict`.
+3. **Hidden edge:** a log that is checked after `| tee`. Counted as handled.
+4. **Upgrade:** a second parser (shfmt) as an oracle on real scripts.
+
+## Gate 3: engine, CLI, Action (done)
+Verify: `npm run typecheck && npm run lint && npm run build && npm test`
+
+### Gate 3 red team
+1. **Weakest component:** the PowerShell model had no large differential test. Adding one found two bugs: quoted strings read as commands, and native commands in later blocks ignored. Both fixed.
+2. **Kill mode:** errors on commands that check nothing (`make stop-x`, `lint-fix`, `cargo deny list`). Excluded, with cases.
+3. **Hidden edge:** a custom shell that wraps the script (`bash retry.sh {0}`). Now reported as not analysed.
+4. **Upgrade:** precision on repositories fetched after tuning, instead of on the tuning set.
+
+## Gate 4: census and workbench (done)
+Reproduce: `python3 study/fetch.py`, then `npm run study`. Gate check on real runs: `python3 study/verify_gates.py`. Page: `npm run web && node scripts/check-web.mjs`.
+All numbers are in `results/`. `study/raw` holds repository names and is not tracked.
+
+### Gate 4 red team
+1. **Weakest component:** `VL205`. The first version was often wrong: a skipped matrix job is reported under its plain name, so a required matrix leg stays pending and blocks. Found by comparing with real runs. Also fixed: results passed through `env`, outputs or artifacts, and filters that fail open.
+2. **Kill mode:** a wrong report to a maintainer. One draft about a firewall job was wrong and was dropped when its gate was read again.
+3. **Hidden edge:** an API rate limit produced "0 runs" that looked like a result. The script now stops on such errors.
+4. **Upgrade:** maintainers confirming findings. This needs contact with them, so it waits for a go-ahead.
+
+### Open risks
+- Findings were reviewed by the AI assistant that helped build the tool. No maintainer has confirmed one.
+- Precision was measured on the engine before the last fixes. Those only removed findings, but there is no third fresh sample.
+- The sample is ranked by GitHub search and is not random. The gate holes counted depend on publicly readable branch rules.
+
 ## Next command
-Gate 2: write SPEC.md and tests/parity/spec.json, before any engine code.
+Gate 5: clean clone in `.tmp/clean-verify`, full verification, prune, final report. Nothing is pushed or published without a go-ahead.

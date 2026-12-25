@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-25",
+  "os": "Darwin 27.3.0",
+  "seed": 1225,
+  "shells": {
+    "bash 5": {
+      "version": "5.2.37",
+      "generated": 1200,
+      "decidedAndRun": 920,
+      "mismatches": 0
+    },
+    "system bash and sh": {
+      "version": "3.2.57",
+      "generated": 1200,
+      "decidedAndRun": 922,
+      "mismatches": 0
+    },
+    "PowerShell": {
+      "version": "7.7.1",
+      "generated": 400,
+      "decidedAndRun": 309,
+      "mismatches": 0
+    }
+  },
+  "parser": {
+    "version": "3.15.0",
+    "scripts": 7838,
+    "identical": 7832,
+    "commands": 32249,
+    "bothRefuse": 2,
+    "onlyWeRefuse": 0,
+    "onlyShfmtRefuses": 0,
+    "different": 4
+  }
+}
