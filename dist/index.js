@@ -7441,7 +7441,8 @@ ${indent}if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` }]),
     ...step.shells.length > 1 ? useBash(src, step, "Run the step with `shell: bash` on every runner. It stops at the first command that fails.") : []
   ];
 }
-var FAILED = (needs) => needs === null ? "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')" : needs.flatMap((n) => [`needs.${n}.result == 'failure'`, `needs.${n}.result == 'cancelled'`]).join(" || ");
+var BAD_RESULTS = ["failure", "cancelled", "abandoned"];
+var FAILED = (needs) => (needs === null ? BAD_RESULTS.map((r) => `contains(needs.*.result, '${r}')`) : needs.flatMap((n) => BAD_RESULTS.map((r) => `needs.${n}.result == '${r}'`))).join(" || ");
 var failingStep = (condition, indent) => `- name: Fail if a needed job did not succeed
 ${indent}  if: ${condition}
 ${indent}  run: exit 1`;

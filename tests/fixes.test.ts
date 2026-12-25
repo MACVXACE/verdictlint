@@ -100,6 +100,12 @@ test("in a real shell, the broken scripts exit 0 and the fixed ones do not", () 
   } finally { rmSync(dir, { recursive: true }); }
 });
 
+test("gate fixes also fail for a job that never got a runner", () => {
+  const text = "on: pull_request\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps: [{run: npm test}]\n  ok:\n    needs: t\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n";
+  const fix = analyze([{ path: "w.yml", text }], { required: ["ok"] }).findings[0]?.fix;
+  expect(fix && applyFix(text, fix)).toContain("contains(needs.*.result, 'abandoned')");
+});
+
 test("an insertion and a replacement at one place keep their order", () => {
   expect(applyFix("a b", { edits: [{ start: 0, end: 0, text: "x\n" }, { start: 0, end: 1, text: "y" }] })).toBe("x\ny b");
 });

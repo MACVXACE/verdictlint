@@ -161,7 +161,7 @@ Every error-level rule and `VL202` propose a fix. `VL104` and `VL106` do not: `|
 | `VL103` | `V \|\| exit 1`; `pid=$!` and `wait "$pid"`; the substitution moved into its own assignment |
 | `VL105` | `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` after the command; `shell: bash` if the step also runs on Linux or macOS |
 | `VL201` | `outcome` in place of `conclusion` |
-| `VL202`, `VL203`, `VL204` | `if: always()` and a first step that fails when a needed job failed or was cancelled |
+| `VL202`, `VL203`, `VL204` | `if: always()` and a first step that fails when a needed job failed, was cancelled, or never got a runner (`abandoned`) |
 | `VL205` | The same in the required job, if that job does no work of its own; otherwise a new job `verdict-gate-<workflow file>`, which then has to be made a required check |
 
 A candidate is shown only if the patched file, scanned again, no longer has the finding, has no new one, and has no more undecided or unparsed scripts than before. If none qualifies, the finding is reported without a fix. A skipped job is not treated as failed by the added step, because jobs are often skipped on purpose; `needs` is extended so that every job with a hole is tested directly.

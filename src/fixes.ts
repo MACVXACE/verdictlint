@@ -180,9 +180,11 @@ export function pwshFixes(src: Source, step: Step, run: Scalar, end: number): Ca
   ];
 }
 
+/** `abandoned` is not documented. GitHub passes it for a job that never got a runner. */
+const BAD_RESULTS = ["failure", "cancelled", "abandoned"];
 const FAILED = (needs: string[] | null) => (needs === null
-  ? "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
-  : needs.flatMap((n) => [`needs.${n}.result == 'failure'`, `needs.${n}.result == 'cancelled'`]).join(" || "));
+  ? BAD_RESULTS.map((r) => `contains(needs.*.result, '${r}')`)
+  : needs.flatMap((n) => BAD_RESULTS.map((r) => `needs.${n}.result == '${r}'`))).join(" || ");
 const failingStep = (condition: string, indent: string) => `- name: Fail if a needed job did not succeed\n${indent}  if: ${condition}\n${indent}  run: exit 1`;
 
 /** Makes a job that only reports on others fail when one of them fails. `only` limits the test to some needs. */
