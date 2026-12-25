@@ -942,6 +942,38 @@
    "expect": []
   },
   {
+   "id": "pwsh-string-is-not-a-command",
+   "why": "a quoted string runs nothing",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          dotnet test",
+    "          $s = 'git status'",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pwsh-native-in-later-block",
+   "why": "depends on the condition, so undecided",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          dotnet test",
+    "          if ($env:X) { git status }",
+    ""
+   ],
+   "expect": []
+  },
+  {
    "id": "pwsh-preference",
    "why": "native failures terminate",
    "workflow": [
@@ -1388,6 +1420,32 @@
      "at": "  test:"
     }
    ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "required-name-in-push-workflow",
+   "why": "a push workflow does not produce the pull request check of that name",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [],
    "required": [
     "ci-ok"
    ]

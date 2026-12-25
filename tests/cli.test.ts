@@ -18,7 +18,7 @@ const run = (...args: string[]) => {
 };
 
 beforeAll(async () => {
-  await build({ ...(bundleOptions as object), platform: "node", target: "node20", entryPoints: ["src/cli.ts"], outfile: cli });
+  await build({ ...(bundleOptions as object), platform: "node", target: "node22", entryPoints: ["src/cli.ts"], outfile: cli });
   put("clean.yml", step("npm test"));
   put("error.yml", step("npm test | tee log"));
   put("warning.yml", step("npm test || true"));

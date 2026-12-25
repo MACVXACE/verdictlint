@@ -1,0 +1,45 @@
+{
+  "machine": "Apple M2",
+  "memory_gb": 8,
+  "os": "Darwin 27.3.0",
+  "node": "v22.20.0",
+  "date": "2026-12-25",
+  "bundle_bytes": 298463,
+  "runtime_dependencies": 1,
+  "cli_typical_file": {
+    "runs": 15,
+    "median_ms": 46.7
+  },
+  "engine": {
+    "typical": {
+      "bytes": 4527,
+      "runs": 30,
+      "median_ms": 2,
+      "max_ms": 4.1
+    },
+    "large": {
+      "bytes": 292960,
+      "runs": 30,
+      "median_ms": 51.1,
+      "max_ms": 57.2
+    },
+    "one 1 MB file": {
+      "bytes": 1098699,
+      "runs": 5,
+      "median_ms": 192.7,
+      "max_ms": 212.4
+    },
+    "adversarial: 400 branches after a masked command": {
+      "bytes": 12873,
+      "runs": 5,
+      "median_ms": 20,
+      "max_ms": 20.8
+    },
+    "adversarial: 3000 test commands in one script": {
+      "bytes": 81046,
+      "runs": 5,
+      "median_ms": 1103.8,
+      "max_ms": 1125.2
+    }
+  }
+}

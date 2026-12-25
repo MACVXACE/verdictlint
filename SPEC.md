@@ -131,7 +131,9 @@ Accidental constructs are errors. Constructs that a person writes on purpose are
 | `VL202` gate-skipped-on-failure | warning | Job with `needs`, no `if`, no `environment`, no `outputs`, and only no-op steps: when a need fails it is skipped, and a skipped check satisfies branch protection | Any real step; any `if`; the job uses `needs.*.outputs` |
 | `VL203` gate-cannot-fail | error | Same shape but with `always()` or `!cancelled()`, and nothing in the job reads a `needs` result | Any reference to `needs.*.result`, `needs.X.result` or `toJSON(needs)` |
 | `VL204` gate-omits-need | error | Gate made only of `run` steps, with `always()`/`!cancelled()`, that can `exit` non-zero and reads `needs.X.result` by name in a step, but never reads a listed need Y | Any `uses` step; results read only in the job's `if`; wildcard or `toJSON(needs)`; Y is an ancestor of a need that is checked for success |
-| `VL205` required-check-hole | error | Only with `--required`. Job J is upstream of a required job, J is not required, and J failing leaves every required job in that workflow green or skipped | A required gate reads the result; J has `continue-on-error` |
+| `VL205` required-check-hole | error | Only with `--required`, in workflows triggered by `pull_request*` or `merge_group`. Job J is upstream of a required job, J is not required, and J failing leaves every required job in that workflow green or skipped | A required gate reads the result; J has `continue-on-error` |
+
+`VL202`, `VL203` and `VL204` apply only to workflows triggered by `pull_request*` or `merge_group`.
 
 With `--required`, `VL202` is replaced by `VL205` for listed jobs and dropped for unlisted ones.
 

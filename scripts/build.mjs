@@ -2,6 +2,6 @@
 import { build } from "esbuild";
 import { chmodSync } from "node:fs";
 import { bundleOptions } from "./bundle-options.mjs";
-await build({ ...bundleOptions, platform: "node", target: "node20", entryPoints: ["src/cli.ts"], outfile: "dist/cli.js" });
+await build({ ...bundleOptions, platform: "node", target: "node22", entryPoints: ["src/cli.ts"], outfile: "dist/cli.js" });
 await build({ ...bundleOptions, platform: "neutral", target: "es2022", entryPoints: ["src/index.ts"], outfile: "dist/index.js" });
 chmodSync("dist/cli.js", 0o755);

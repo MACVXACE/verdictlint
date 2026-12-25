@@ -81,7 +81,11 @@ export function splitStatements(src: string): PwshStatement[] | null {
 }
 
 function firstCommand(text: string): Argv {
-  const rhs = text.slice(0, 4000).replace(/^\$[\w:]{1,80}\s*=\s*/, "").replace(/^&\s*/, "");
+  const value = text.slice(0, 4000).replace(/^\$[\w:]{1,80}\s*=\s*/, "");
+  const called = value.startsWith("&");
+  const rhs = value.replace(/^&\s*/, "");
+  // A leading quote, bracket, sigil or digit starts an expression, not a command, unless `&` calls it.
+  if (!called && /^["'@$([{\d-]/.test(rhs)) return [];
   const segment = rhs.split(/\s*(?:\||&&|\|\||>|2>)/, 1)[0] ?? "";
   return segment.split(/\s+/).filter((t) => t !== "").slice(0, 200)
     .map((t) => (t.includes("$") || t.includes(OPAQUE) ? null : t.replace(/^["']|["']$/g, "")));
@@ -121,6 +125,7 @@ export function analyzePwsh(script: string): PwshResult {
       if (/^(exit|return|throw)\b/i.test(later.text)) { push(/^exit\s+0\s*$/i.test(later.text) ? "masked" : "undecided", "the script ends with `exit 0`"); return; }
       if (BLOCK.test(later.text)) {
         if (/\b(exit|throw)\b/i.test(later.text)) { push("undecided", "a later block may fail the step"); return; }
+        if (later.text.split(/[\n;{}]/).some((l) => isNative(firstCommand(l.trim())))) { push("undecided", "a later block may replace $LASTEXITCODE"); return; }
         continue;
       }
       const argv = firstCommand(later.text);

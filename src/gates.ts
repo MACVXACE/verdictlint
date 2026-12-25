@@ -100,7 +100,7 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
   const uses = new Map(wf.jobs.map((j) => [j.id, needsUse(src.scalars(j.node))]));
 
   const requiredIds = new Set<string>();
-  for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) { requiredIds.add(job.id); matched.add(check); }
+  if (wf.guardsMerges) for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) { requiredIds.add(job.id); matched.add(check); }
 
   if (wf.guardsMerges) for (const job of wf.jobs) {
     if (job.needs.length === 0) continue;
