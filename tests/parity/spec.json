@@ -156,6 +156,161 @@
    ]
   },
   {
+   "id": "pipe-dollar-question",
+   "why": "$? is the status of tee",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          set +e",
+    "          pytest -q | tee out.txt",
+    "          rc=$?",
+    "          exit $rc",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "pipe-dollar-question-if",
+   "why": "the check tests tee",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    "          if [ $? -ne 0 ]; then exit 1; fi",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "pipe-or-true",
+   "why": "the fallback is deliberate",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run lint | tee log || true",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npm run lint"
+    }
+   ]
+  },
+  {
+   "id": "retry-loop",
+   "why": "green after three failures",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          for i in 1 2 3; do npm test && break; sleep 5; done",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL102",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "retry-loop-exit",
+   "why": "fails after the last attempt",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          for i in 1 2 3; do npm test && exit 0; sleep 5; done",
+    "          exit 1",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "function-body",
+   "why": "errexit applies inside functions",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          t() { npm test; echo done; }",
+    "          t",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "function-under-or",
+   "why": "|| true disables errexit inside t",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          t() { npm test; echo done; }",
+    "          t || true",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "trap-err",
+   "why": "a trap may act on the failure",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          trap 'exit 1' ERR",
+    "          set +e",
+    "          npm test",
+    "          echo done",
+    ""
+   ],
+   "expect": []
+  },
+  {
    "id": "pipe-log-grepped-later",
    "why": "log inspected by hand",
    "workflow": [
@@ -1252,6 +1407,242 @@
     ""
    ],
    "expect": []
+  },
+  {
+   "id": "fp-step-limited-to-linux",
+   "why": "the Windows leg never runs this step",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ${{ matrix.os }}",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, windows-latest]",
+    "    steps:",
+    "      - if: startsWith(matrix.os, 'ubuntu')",
+    "        run: |",
+    "          cmake --build build",
+    "          git diff --exit-code",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-step-not-windows",
+   "why": "same, negated form",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ${{ matrix.os }}",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, windows-latest]",
+    "    steps:",
+    "      - if: runner.os != 'Windows'",
+    "        run: |",
+    "          npm test",
+    "          npm run build",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "step-limited-to-windows",
+   "why": "only the Windows leg runs it",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ${{ matrix.os }}",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, windows-latest]",
+    "    steps:",
+    "      - if: runner.os == 'Windows'",
+    "        run: |",
+    "          npm test",
+    "          npm run build",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL105",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "fp-fixer",
+   "why": "fixers are not checks",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          ruff check . --fix || true",
+    "          npx eslint . --fix || true",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-failure-step",
+   "why": "the job is already red",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "      - if: failure()",
+    "        run: |",
+    "          make integration-check || true",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-gate-consumes-outputs",
+   "why": "uses the needed job's data, so it is not a gate",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: lint",
+    "    env:",
+    "      V: ${{ needs.lint.outputs.v }}",
+    "    steps:",
+    "      - run: echo released $V",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-report-job-with-artifacts",
+   "why": "does its own work on artifacts; not a pure gate",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: ${{ !cancelled() && needs.test.result == 'success' }}",
+    "    steps:",
+    "      - uses: actions/download-artifact@v4",
+    "      - run: node report.js || exit 1",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-result-only-in-job-if",
+   "why": "condition to run, not a verdict",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: always() && needs.test.result == 'success'",
+    "    steps:",
+    "      - run: ./deploy.sh || exit 1",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-conclusion-either",
+   "why": "the dead half is harmless",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - id: t",
+    "        run: |",
+    "          npm test",
+    "        continue-on-error: true",
+    "      - if: steps.t.conclusion == 'success' || steps.t.conclusion == 'failure'",
+    "        run: echo done",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL106",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "fp-report-file-read-later",
+   "why": "a later step inspects the report",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npx eslint . -f json > lint.json || true",
+    "      - run: node annotate.js lint.json",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "fp-uploaded-report-is-not-read",
+   "why": "uploading is not inspecting",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npx eslint . -f json > lint.json || true",
+    "      - uses: actions/upload-artifact@v4",
+    "        with:",
+    "          path: lint.json",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npx eslint"
+    }
+   ]
   },
   {
    "id": "composite-action",

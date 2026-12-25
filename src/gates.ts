@@ -1,0 +1,156 @@
+// Job-level rules: can the check that guards the merge go red?
+
+import { needsUse, runsAfterFailure, type NeedsUse } from "./expr.ts";
+import type { Job, Workflow } from "./model.ts";
+import { maskExpressions, parseShell } from "./shell/parse.ts";
+import type { Source } from "./yaml.ts";
+
+export interface GateFinding { rule: "VL202" | "VL203" | "VL204" | "VL205"; job: Job; message: string; trace: string[] }
+
+export const MAX_GRAPH_JOBS = 1000;
+export const quote = (s: string) => `\`${s.replace(/[`\r\n]/g, "'").slice(0, 120)}\``;
+
+/** Every step only prints or succeeds. */
+function isNoop(job: Job): boolean {
+  return job.uses === null && job.steps.length > 0 && job.steps.every((s) => {
+    if (s.run === null || s.uses !== null) return false;
+    const parsed = parseShell(maskExpressions(String(s.run.value)));
+    return parsed.ok && parsed.ast.items.every((i) => !i.background && [i.first, ...i.rest.map((r) => r.pipeline)].every((p) => !p.negated && p.commands.every((c) => {
+      if (c.type !== "simple" || c.assigns.length > 0 || c.redirs.some((r) => r.op !== ">&")) return false;
+      if ([...c.words].some((w) => w.subs.length > 0)) return false;
+      const name = c.words[0]?.lit;
+      return name === "echo" || name === "printf" || name === "true" || name === ":" || (name === "exit" && c.words[1]?.lit === "0");
+    })));
+  });
+}
+
+function ancestors(job: Job, byId: Map<string, Job>): Set<string> {
+  const seen = new Set<string>();
+  const stack = [...job.needs];
+  while (stack.length > 0) {
+    const id = stack.pop() ?? "";
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(byId.get(id)?.needs ?? []));
+  }
+  return seen;
+}
+
+/** Does a required check name refer to this job? Handles matrix suffixes, name templates and `caller / inner`. */
+export function matchesCheck(check: string, job: Job): boolean {
+  const own = job.uses !== null ? (check.split(" / ")[0] ?? check) : check;
+  for (const name of [job.name, job.id]) {
+    if (!name) continue;
+    if (own === name || own.startsWith(`${name} (`)) return true;
+    if (!name.includes("${{")) continue;
+    const parts = name.split(/\$\{\{[^}]{0,500}\}\}/);
+    if (parts.every((p) => p.trim() === "")) continue;
+    let at = 0;
+    const ok = parts.every((p, i) => {
+      const found = i === 0 ? (own.startsWith(p) ? 0 : -1) : i === parts.length - 1 && p !== "" ? (own.endsWith(p) && own.length - p.length >= at ? own.length - p.length : -1) : own.indexOf(p, at);
+      at = found + p.length;
+      return found >= 0;
+    });
+    if (ok) return true;
+  }
+  return false;
+}
+
+type Result = "success" | "failure" | "skipped";
+
+/** Results of all jobs when `failing` fails and every other job's own work succeeds. */
+function propagate(order: Job[], failing: string, uses: Map<string, NeedsUse>): Map<string, Result> {
+  const result = new Map<string, Result>();
+  for (const job of order) {
+    if (job.id === failing) { result.set(job.id, "failure"); continue; }
+    const bad = job.needs.filter((n) => (result.get(n) ?? "success") !== "success");
+    if (bad.length === 0) { result.set(job.id, "success"); continue; }
+    if (!runsAfterFailure(job.ifText)) { result.set(job.id, "skipped"); continue; }
+    const use = uses.get(job.id);
+    const red = use !== undefined && bad.some((n) => (use.all || use.results.has(n)) && (result.get(n) === "failure" || use.strict));
+    result.set(job.id, red ? "failure" : "success");
+  }
+  return result;
+}
+
+function topological(jobs: Job[]): Job[] | null {
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const waiting = new Map(jobs.map((j) => [j.id, new Set(j.needs.filter((n) => byId.has(n)))]));
+  const dependents = new Map<string, string[]>();
+  for (const [id, needs] of waiting) for (const n of needs) dependents.set(n, [...(dependents.get(n) ?? []), id]);
+  const ready = jobs.filter((j) => waiting.get(j.id)?.size === 0);
+  const order: Job[] = [];
+  for (let job = ready.pop(); job !== undefined; job = ready.pop()) {
+    order.push(job);
+    for (const d of dependents.get(job.id) ?? []) {
+      const w = waiting.get(d);
+      w?.delete(job.id);
+      const next = byId.get(d);
+      if (w?.size === 0 && next) ready.push(next);
+    }
+  }
+  return order.length === jobs.length ? order : null;
+}
+
+export function gateFindings(src: Source, wf: Workflow, required: string[] | null): { findings: GateFinding[]; matched: Set<string>; skipped: string | null } {
+  const matched = new Set<string>();
+  if (wf.kind !== "workflow") return { findings: [], matched, skipped: null };
+  const byId = new Map(wf.jobs.map((j) => [j.id, j]));
+  const out: GateFinding[] = [];
+  const uses = new Map(wf.jobs.map((j) => [j.id, needsUse(src.scalars(j.node))]));
+
+  const requiredIds = new Set<string>();
+  for (const check of required ?? []) for (const job of wf.jobs) if (matchesCheck(check, job)) { requiredIds.add(job.id); matched.add(check); }
+
+  if (wf.guardsMerges) for (const job of wf.jobs) {
+    if (job.needs.length === 0) continue;
+    const use = uses.get(job.id);
+    if (!use) continue;
+    const always = runsAfterFailure(job.ifText);
+    if (!job.hasEnvironment && !job.hasOutputs && use.outputs.size === 0 && isNoop(job)) {
+      const needs = job.needs.map(quote).join(", ");
+      if (job.ifText === null && required === null) out.push({
+        rule: "VL202", job,
+        message: `${quote(job.id)} only prints a message, so its purpose is to report on ${needs}; when one of them fails it is skipped, and a skipped check counts as passing if it is required.`,
+        trace: [`a job in ${needs} fails`, `${quote(job.id)} has no status function in \`if:\`, so it is skipped`, "branch protection accepts skipped checks"],
+      });
+      if (always && !use.all && use.results.size === 0) out.push({
+        rule: "VL203", job,
+        message: `${quote(job.id)} always runs, only prints a message and never reads the results of ${needs}, so it cannot fail.`,
+        trace: [`a job in ${needs} fails`, `${quote(job.id)} runs anyway`, "none of its steps can fail"],
+      });
+    }
+    const inSteps = needsUse(job.steps.flatMap((s) => src.scalars(s.node)));
+    const pure = job.steps.every((s) => s.uses === null) && !job.hasOutputs;
+    if (always && pure && !use.all && inSteps.results.size > 0 && src.scalars(job.node).some((t) => /\bexit\s{1,4}["']?[1-9]|setFailed|process\.exit\(\s?1/.test(t))) {
+      const covered = new Set<string>();
+      if (use.strict) for (const r of use.results) { const j = byId.get(r); if (j) for (const a of ancestors(j, byId)) covered.add(a); }
+      const missing = job.needs.filter((n) => byId.has(n) && !use.results.has(n) && !use.outputs.has(n) && !covered.has(n) && !byId.get(n)?.toleratesFailure);
+      if (missing.length > 0) out.push({
+        rule: "VL204", job,
+        message: `${quote(job.id)} fails when some of its needed jobs fail, but it never checks ${missing.map(quote).join(", ")}.`,
+        trace: [`${missing.map(quote).join(" or ")} fails`, `${quote(job.id)} runs and checks only ${[...use.results].map(quote).join(", ")}`, "the gate passes"],
+      });
+    }
+  }
+
+  if (requiredIds.size > 0) {
+    const order = wf.jobs.length <= MAX_GRAPH_JOBS ? topological(wf.jobs) : null;
+    if (order === null) return { findings: out, matched, skipped: "the job graph has a cycle or is too large, so required checks were not simulated" };
+    const upstream = new Set<string>();
+    for (const id of requiredIds) { const j = byId.get(id); if (j) for (const a of ancestors(j, byId)) upstream.add(a); }
+    for (const job of wf.jobs) {
+      if (!upstream.has(job.id) || requiredIds.has(job.id) || job.toleratesFailure) continue;
+      const result = propagate(order, job.id, uses);
+      if ([...requiredIds].some((id) => result.get(id) === "failure")) continue;
+      const downstream = [...requiredIds].filter((id) => { const j = byId.get(id); return j !== undefined && ancestors(j, byId).has(job.id); });
+      const effect = downstream.map((id) => `required ${quote(id)} is ${result.get(id) === "skipped" ? "skipped" : "green"}`);
+      out.push({
+        rule: "VL205", job,
+        message: `${quote(job.id)} can fail without blocking the merge: ${effect.join("; ")}, and ${quote(job.id)} is not a required check itself.`,
+        trace: [`${quote(job.id)} fails`, ...effect, "no required check is red"],
+      });
+    }
+  }
+  return { findings: out, matched, skipped: null };
+}

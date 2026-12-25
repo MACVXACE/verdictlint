@@ -85,7 +85,7 @@ Order: `step.shell`, `job.defaults.run.shell`, `workflow.defaults.run.shell`, th
 
 Matched on the parsed argument vector, never on raw text. Leading wrappers are stripped: assignments, `sudo`, `env`, `time`, `command`, `exec`, `nice`, `timeout N`, `xvfb-run`, `npx`, `bunx`, `pnpm exec`, `pnpm dlx`, `yarn exec`, `uv run`, `poetry run`, `pipenv run`, `hatch run`, `bundle exec`, `python -m`, `coverage run -m`.
 
-Invocations with `--version`, `-version`, `-V`, `--help` or `-h` as an argument are not verdicts. Neither are scanners that exit 0 on findings unless told otherwise (`trivy` without `--exit-code`, `semgrep` without `--error`).
+Invocations with `--version`, `-version`, `-V`, `--help` or `-h` as an argument are not verdicts. Neither are fixers (`--fix`, `--write`), nor scanners that exit 0 on findings unless told otherwise (`trivy` without `--exit-code`, `semgrep` without `--error`).
 
 **Pass-through sinks** exit 0 regardless of what they read: `tee`, `cat`, `tail`, `head`, `sed`, `sort`, `uniq`, `tr`, `cut`, `ts`, `nl`, `column`, `fold`, `awk` without an `exit`. Any other last stage may carry a verdict of its own, so the command is `undecided`, not a finding.
 
@@ -95,7 +95,7 @@ For a verdict command *V*, simulate the script with V returning non-zero, every 
 
 - **reachesStep** if some path exits non-zero;
 - **handled** if the script reads V's status or tests V on purpose: `$?`, `PIPESTATUS`, `V || rc=$?`, `V || FLAG=1`, `if V`, `while V`, `wait $pid`, an `ERR`/`EXIT` trap, or a later statement that reads the log V was piped into;
-- **undecided** if an unmodelled construct is involved (unknown sink, `eval`, path limit);
+- **undecided** if an unmodelled construct is involved (unknown sink, unknown `||` fallback, process substitution, an unrelated later `exit`, path limit);
 - **masked** otherwise. Only masked commands produce findings.
 
 Rules verified against bash 3.2 on 2026-12-25 and re-verified by the differential test:
@@ -123,14 +123,14 @@ Accidental constructs are errors. Constructs that a person writes on purpose are
 |---|---|---|---|
 | `VL101` pipe-discards-verdict | error | V masked, and V is a non-final pipeline stage without `pipefail`, every later stage a pass-through sink | `pipefail` in effect; `PIPESTATUS` read; log inspected later; unknown sink |
 | `VL102` and-list-discards-verdict | error | V masked, and V is a non-final operand of `&&` whose status is dropped because the list is not the last statement | List is the last statement; list inside a subshell or function whose status propagates; list ends in `\|\|` |
-| `VL103` status-overwritten | error | V masked by a substitution in a declaration or argument, a bare `wait`, or a shell template without `-e` | Status read afterwards |
+| `VL103` status-overwritten | error | V masked by a substitution in a declaration or argument, a bare `wait`, or a shell template without `-e` | Status read afterwards; step runs only `if: failure()`, so the job is already red (applies to all step rules) |
 | `VL104` fallback-discards-verdict | warning | V masked by `\|\| <command that succeeds>` or by an explicit `set +e` | Right side exits non-zero, assigns a variable, or reads `$?` |
-| `VL105` native-status-overwritten | error | In pwsh/powershell, a native V is followed at top level by another native command, with no read of `$LASTEXITCODE` or `$?` between, and `$PSNativeCommandUseErrorActionPreference` not set to true | V is the last native command; only cmdlets follow |
+| `VL105` native-status-overwritten | error | In pwsh/powershell, a native V is followed at top level by another native command, with no read of `$LASTEXITCODE` or `$?` between, and `$PSNativeCommandUseErrorActionPreference` not set to true | V is the last native command; only cmdlets follow; the step's `if:` excludes Windows |
 | `VL106` tolerated-verdict-unread | warning | Step with literal `continue-on-error: true` runs a V, and nothing in the job reads `steps.<id>.outcome` | `outcome` is read; value is an expression |
-| `VL201` conclusion-check-is-constant | error | `steps.X.conclusion == 'failure'` where step X has literal `continue-on-error: true`; GitHub reports `success` there | `outcome` is used; X has no `continue-on-error` |
-| `VL202` gate-skipped-on-failure | warning | Job with `needs`, no `if`, no `environment`, no `outputs`, and only no-op steps: when a need fails it is skipped, and a skipped check satisfies branch protection | Any real step; any `if` |
+| `VL201` conclusion-check-is-constant | error | `steps.X.conclusion == 'failure'` where step X has literal `continue-on-error: true`; GitHub reports `success` there | `outcome` is used; X has no `continue-on-error`; the same line also accepts `success` |
+| `VL202` gate-skipped-on-failure | warning | Job with `needs`, no `if`, no `environment`, no `outputs`, and only no-op steps: when a need fails it is skipped, and a skipped check satisfies branch protection | Any real step; any `if`; the job uses `needs.*.outputs` |
 | `VL203` gate-cannot-fail | error | Same shape but with `always()` or `!cancelled()`, and nothing in the job reads a `needs` result | Any reference to `needs.*.result`, `needs.X.result` or `toJSON(needs)` |
-| `VL204` gate-omits-need | error | Gate with `always()`/`!cancelled()` that can `exit` non-zero and reads `needs.X.result` by name, but never reads a listed need Y | Wildcard or `toJSON(needs)`; Y is an ancestor of a need that is checked for success |
+| `VL204` gate-omits-need | error | Gate made only of `run` steps, with `always()`/`!cancelled()`, that can `exit` non-zero and reads `needs.X.result` by name in a step, but never reads a listed need Y | Any `uses` step; results read only in the job's `if`; wildcard or `toJSON(needs)`; Y is an ancestor of a need that is checked for success |
 | `VL205` required-check-hole | error | Only with `--required`. Job J is upstream of a required job, J is not required, and J failing leaves every required job in that workflow green or skipped | A required gate reads the result; J has `continue-on-error` |
 
 With `--required`, `VL202` is replaced by `VL205` for listed jobs and dropped for unlisted ones.
