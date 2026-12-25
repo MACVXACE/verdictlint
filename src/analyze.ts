@@ -106,7 +106,11 @@ class FileAnalysis {
         const label = classify(argvOf(target))?.label ?? "";
         const at = { start: map(target.start), end: map(target.end), command: snippet(target.start, target.end), logs: [] as string[] };
         if (alreadyRed) { count("handled"); return; }
-        if (n >= MAX_VERDICTS_PER_SCRIPT) { count("undecided"); return; }
+        if (n >= MAX_VERDICTS_PER_SCRIPT) {
+          count("undecided");
+          if (n === MAX_VERDICTS_PER_SCRIPT) this.residual(at.start, `only the first ${MAX_VERDICTS_PER_SCRIPT} commands of this script were simulated`);
+          return;
+        }
         const outcome = simulate(parsed.ast, target, shell.mode);
         at.logs = [...outcome.logs, ...reportFiles(target)];
         if (outcome.kind === "undecided") { count("undecided"); this.residual(at.start, `${quote(label)}: ${outcome.reason}`); return; }

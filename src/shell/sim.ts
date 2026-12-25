@@ -40,7 +40,7 @@ const OK: Status = { code: 0, fromTarget: false, exempt: false };
 
 class Exit { constructor(readonly status: Status) {} }
 class Return { constructor(readonly status: Status) {} }
-class OutOfBudget {}
+const OUT_OF_BUDGET = Symbol("out of budget");
 
 interface Run {
   ran: boolean;
@@ -115,7 +115,7 @@ class Simulator {
       try { status = this.list(this.ast, st, false); }
       catch (e) {
         if (e instanceof Exit || e instanceof Return) status = e.status;
-        else if (e instanceof OutOfBudget) break;
+        else if (e === OUT_OF_BUDGET) break;
         else throw e;
       }
       if (this.run.ran && st.trap) this.run.handled = true;
@@ -337,10 +337,10 @@ class Simulator {
   }
 
   private command(c: Command, st: State, ignore: boolean): Status {
-    if (++this.steps > MAX_STEPS) throw new OutOfBudget();
+    if (++this.steps > MAX_STEPS) throw OUT_OF_BUDGET;
     switch (c.type) {
       case "simple": return this.simple(c, st, ignore);
-      case "test": return OK;
+      case "test": return c.subs.some((s) => this.holdsTarget(s)) ? this.tested(null, st) : OK;
       case "func": this.funcs.set(c.name, c.body); return OK;
       case "subshell": return this.subshell(() => this.list(c.body, { ...st }, ignore));
       case "brace": return this.list(c.body, st, ignore);

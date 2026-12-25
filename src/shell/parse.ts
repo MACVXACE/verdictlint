@@ -20,7 +20,7 @@ export interface Simple {
   type: "simple"; assigns: Word[]; words: Word[]; redirs: Redirect[]; start: number; end: number;
 }
 /** `[[ … ]]` and `(( … ))`. */
-export interface Test { type: "test"; raw: string; start: number; end: number }
+export interface Test { type: "test"; raw: string; subs: List[]; start: number; end: number }
 export interface Group { type: "subshell" | "brace"; body: List; redirs: Redirect[]; start: number; end: number }
 export interface If { type: "if"; clauses: { cond: List; body: List }[]; otherwise: List | null; redirs: Redirect[]; start: number; end: number }
 export interface Loop { type: "while" | "for"; cond: List | null; words: Word[]; body: List; redirs: Redirect[]; start: number; end: number }
@@ -202,8 +202,8 @@ class Parser {
       if (this.at("((")) {
         const close = this.arithmeticEnd(this.pos + 2);
         if (close >= 0) {
-          this.pos = close;
-          return { type: "test", raw: this.src.slice(start, close), start, end: close };
+          const w = this.arithmetic(this.pos + 2, close);
+          return { type: "test", raw: this.src.slice(start, close), subs: w.subs, start, end: close };
         }
       }
       if (this.peek() === "(") {
@@ -346,6 +346,7 @@ class Parser {
 
   private testCommand(start: number): Test {
     this.pos += 2;
+    const w: Word = { raw: "", lit: null, quoted: false, subs: [], procs: [], start, end: start };
     for (;;) {
       const c = this.peek();
       if (c === "") throw this.error("unterminated '[['");
@@ -353,10 +354,26 @@ class Parser {
         this.pos++;
         if (this.at("]]") && (this.pos + 2 >= this.end || META.has(this.peek(2)))) {
           this.pos += 2;
-          return { type: "test", raw: this.src.slice(start, this.pos), start, end: this.pos };
+          return { type: "test", raw: this.src.slice(start, this.pos), subs: w.subs, start, end: this.pos };
         }
-      } else this.wordPart(null);
+      } else this.wordPart(w);
     }
+  }
+
+  /** Collects the command substitutions in an arithmetic expression and moves past it. */
+  private arithmetic(from: number, close: number): Word {
+    const w: Word = { raw: "", lit: null, quoted: false, subs: [], procs: [], start: from, end: close };
+    const savedEnd = this.end;
+    this.pos = from;
+    this.end = close - 2;
+    while (this.pos < this.end) {
+      const c = this.peek();
+      if (c === "$" || c === "`") this.expansion(w, true);
+      else this.pos++;
+    }
+    this.end = savedEnd;
+    this.pos = close;
+    return w;
   }
 
   /** Offset just past the matching `))`, or -1. */
@@ -535,7 +552,11 @@ class Parser {
     }
     if (this.at("$((")) {
       const close = this.arithmeticEnd(this.pos + 3);
-      if (close >= 0) { this.pos = close; if (w) w.lit = null; return; }
+      if (close >= 0) {
+        const inner = this.arithmetic(this.pos + 3, close);
+        if (w) { w.lit = null; w.subs.push(...inner.subs); }
+        return;
+      }
     }
     if (this.at("$(")) {
       this.pos += 2;
@@ -598,6 +619,7 @@ export function walk(list: List, visit: (c: Command) => void): void {
   const command = (c: Command): void => {
     visit(c);
     if (c.type === "simple") { c.assigns.forEach(word); c.words.forEach(word); }
+    if (c.type === "test") for (const s of c.subs) walk(s, visit);
     if (c.type === "subshell" || c.type === "brace") walk(c.body, visit);
     if (c.type === "if") {
       for (const k of c.clauses) { walk(k.cond, visit); walk(k.body, visit); }

@@ -1622,6 +1622,22 @@
    "expect": []
   },
   {
+   "id": "output-tested-in-brackets",
+   "why": "the output is what is tested",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          [[ $(npm run lint) == ok ]]",
+    "          echo next",
+    ""
+   ],
+   "expect": []
+  },
+  {
    "id": "fp-uploaded-report-is-not-read",
    "why": "uploading is not inspecting",
    "workflow": [

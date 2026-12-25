@@ -35,7 +35,6 @@ export function redact(report: Report): Report {
 export const toJson = (report: Report): string => `${JSON.stringify(report, null, 2)}\n`;
 
 // Terminal control characters from a workflow must not reach the reader's terminal.
-// eslint-disable-next-line no-control-regex
 const clean = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\uFFFD");
 
 export function toHuman(report: Report): string {

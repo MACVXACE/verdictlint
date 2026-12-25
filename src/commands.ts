@@ -6,7 +6,7 @@ export interface Verdict { label: string; kind: Kind }
 export type Argv = (string | null)[];
 
 const SCRIPT_NAME = /(^|[:_-])(tests?|e2e|unit|integration|spec|coverage|lint|eslint|stylelint|types?|typecheck|type-check|tsc|build|compile|check|verify|validate)($|[:_-])/;
-const DIRECT: Record<string, Kind> = {
+const DIRECT = new Map<string, Kind>(Object.entries({
   pytest: "test", "py.test": "test", tox: "test", nox: "test", jest: "test", vitest: "test", mocha: "test", ava: "test",
   rspec: "test", phpunit: "test", ctest: "test", nextest: "test", gotestsum: "test", bats: "test", unittest: "test",
   mypy: "types", pyright: "types", tsc: "types", "vue-tsc": "types", pyre: "types", basedpyright: "types",
@@ -15,9 +15,9 @@ const DIRECT: Record<string, Kind> = {
   markdownlint: "lint", "markdownlint-cli2": "lint", codespell: "lint", staticcheck: "lint", ktlint: "lint", detekt: "lint", oxlint: "lint",
   bandit: "scan", "pip-audit": "scan", govulncheck: "scan", gitleaks: "scan", "cargo-audit": "scan", zizmor: "scan", checkov: "scan", tfsec: "scan",
   msbuild: "build", ninja: "build", webpack: "build", xcodebuild: "build",
-};
+} satisfies Record<string, Kind>));
 /** command → first positional argument → kind */
-const SUB: Record<string, Record<string, Kind>> = {
+const SUB = new Map<string, Record<string, Kind>>(Object.entries({
   go: { test: "test", vet: "lint", build: "build" },
   cargo: { test: "test", nextest: "test", clippy: "lint", build: "build", check: "types", audit: "scan", deny: "scan" },
   dotnet: { test: "test", build: "build", pack: "build", publish: "build" },
@@ -45,8 +45,8 @@ const SUB: Record<string, Record<string, Kind>> = {
   vite: { build: "build" },
   snyk: { test: "scan" },
   docker: { build: "build" },
-};
-const RUNNERS: Record<string, string[]> = { npm: ["run", "run-script"], yarn: ["run"], pnpm: ["run"], bun: ["run"] };
+} satisfies Record<string, Record<string, Kind>>));
+const RUNNERS = new Map([["npm", ["run", "run-script"]], ["yarn", ["run"]], ["pnpm", ["run"]], ["bun", ["run"]]]);
 const NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^print-/;
 /** Invocations that print information or rewrite files instead of judging them. */
 const NOT_A_CHECK = new Set(["--version", "-version", "-V", "--help", "-h", "--fix", "--write", "--fix-only", "--autocorrect"]);
@@ -129,16 +129,16 @@ export function classify(argv: Argv): Verdict | null {
   if (name === "ruff" && first === "format") return a.includes("--check") ? { label: "ruff format --check", kind: "lint" } : null;
   if (name === "pre-commit" && first === "run") return { label: "pre-commit run", kind: "lint" };
 
-  const runners = RUNNERS[name];
+  const runners = RUNNERS.get(name);
   if (runners && first !== undefined && runners.includes(first)) {
     const script = positional[1];
     if (script === undefined || !SCRIPT_NAME.test(script)) return null;
     return { label: `${name} run ${script}`, kind: /lint/.test(script) ? "lint" : /typ|tsc/.test(script) ? "types" : /build|compile/.test(script) ? "build" : "test" };
   }
-  const subs = SUB[name];
+  const subs = SUB.get(name);
   const sub = name === "cargo" ? positional.find((p) => !p.startsWith("+")) : first;
   if (subs && sub !== undefined && Object.hasOwn(subs, sub)) return { label: `${name} ${sub}`, kind: subs[sub] ?? "test" };
   if ((name === "yarn" || name === "pnpm") && first !== undefined && /^(tests?|lint|typecheck|type-check|build|check|e2e)([:_-]|$)/.test(first)) return { label: `${name} ${first}`, kind: /lint/.test(first) ? "lint" : /build/.test(first) ? "build" : "test" };
-  if (Object.hasOwn(DIRECT, name)) return { label: name, kind: DIRECT[name] ?? "test" };
-  return null;
+  const direct = DIRECT.get(name);
+  return direct ? { label: name, kind: direct } : null;
 }

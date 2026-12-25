@@ -1,0 +1,43 @@
+name: verdictlint
+description: Finds CI checks that stay green when the command they run fails.
+branding: { icon: check-circle, color: gray-dark }
+inputs:
+  paths:
+    description: Workflow files, action files or repository roots, one per line.
+    default: .
+  required-checks:
+    description: Names of required status checks, one per line. Turns on merge-gate simulation.
+    default: ""
+  strict:
+    description: "'true' makes warnings fail the step too."
+    default: "false"
+  redact:
+    description: "'true' leaves commands, job names and step names out of the log and the SARIF file."
+    default: "false"
+  sarif-file:
+    description: Where to write the SARIF report. Upload it with github/codeql-action/upload-sarif.
+    default: verdictlint.sarif
+outputs:
+  sarif-file:
+    description: Path of the SARIF report.
+    value: ${{ steps.run.outputs.sarif-file }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        VL_PATHS: ${{ inputs.paths }}
+        VL_REQUIRED: ${{ inputs.required-checks }}
+        VL_STRICT: ${{ inputs.strict }}
+        VL_REDACT: ${{ inputs.redact }}
+        VL_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        args=(--sarif --output "$VL_SARIF")
+        if [ "$VL_STRICT" = true ]; then args+=(--strict); fi
+        if [ "$VL_REDACT" = true ]; then args+=(--redact); fi
+        if [ -n "$VL_REQUIRED" ]; then args+=(--required "$VL_REQUIRED"); fi
+        paths=()
+        while IFS= read -r p; do if [ -n "$p" ]; then paths+=("$p"); fi; done <<< "$VL_PATHS"
+        printf 'sarif-file=%s\n' "${VL_SARIF//[$'\r\n']/}" >> "$GITHUB_OUTPUT"
+        node "$GITHUB_ACTION_PATH/dist/cli.js" "${args[@]}" -- "${paths[@]}"
