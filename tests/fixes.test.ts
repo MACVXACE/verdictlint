@@ -100,6 +100,10 @@ test("in a real shell, the broken scripts exit 0 and the fixed ones do not", () 
   } finally { rmSync(dir, { recursive: true }); }
 });
 
+test("an insertion and a replacement at one place keep their order", () => {
+  expect(applyFix("a b", { edits: [{ start: 0, end: 0, text: "x\n" }, { start: 0, end: 1, text: "y" }] })).toBe("x\ny b");
+});
+
 test("a fixed retry loop still retries", () => {
   const text = cases.find((c) => c.id === "retry-loop-then-more")?.workflow.join("\n") ?? "";
   const fix = scan(text).findings[0]?.fix;

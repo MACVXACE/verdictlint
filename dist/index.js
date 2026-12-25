@@ -1,3 +1,19 @@
+/*! Includes yaml 2.9.1, under this licence:
+Copyright Eemeli Aro <eemeli@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+*/
+
 // src/commands.ts
 var SCRIPT_NAME = /(^|[:_-])(tests?|e2e|unit|integration|spec|coverage|lint|eslint|stylelint|types?|typecheck|type-check|tsc|build|compile|check|verify|validate)($|[:_-])/;
 var DIRECT = new Map(Object.entries({
@@ -7233,11 +7249,11 @@ var Source = class {
 
 // src/fixes.ts
 var quoted = (ids) => ids.map((i) => `\`${i}\``).join(", ");
-var applyEdits = (text, edits) => [...edits].sort((a, b) => b.start - a.start).reduce((t, e) => t.slice(0, e.start) + e.text + t.slice(e.end), text);
+var applyEdits = (text, edits) => [...edits].sort((a, b) => b.start - a.start || b.end - a.end).reduce((t, e) => t.slice(0, e.start) + e.text + t.slice(e.end), text);
 var applyFix = (text, fix) => applyEdits(text, fix.edits);
 function changes(text, edits) {
   const spans = [];
-  for (const e of [...edits].sort((a, b) => a.start - b.start)) {
+  for (const e of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const from = text.lastIndexOf("\n", e.start - 1) + 1;
     const eol = text.indexOf("\n", e.end > e.start && text[e.end - 1] === "\n" ? e.end - 1 : e.end);
     const to = eol < 0 ? text.length : eol;

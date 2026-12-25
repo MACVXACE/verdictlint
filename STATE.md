@@ -98,19 +98,32 @@ All numbers are in `results/`. `study/raw` holds repository names and is not tra
 
 ### Open risks
 - Findings were reviewed by the AI assistant that helped build the tool. No maintainer has confirmed one.
-- Precision was measured on the engine before the last fixes. Those only removed findings, but there is no third fresh sample.
 - The sample is ranked by GitHub search and is not random. The gate holes counted depend on publicly readable branch rules.
 
 ## Gate 5: verification (done 2026-12-25)
-Clean clone on macOS, Node 22: `npm ci`, typecheck, lint, build, 167 tests, `verify_results.py`, headless page check. Rebuilt `dist`, `docs` and README were identical to the committed ones.
+Clean clone on macOS, Node 22: `npm ci`, typecheck, lint, build, all tests, `verify_results.py`, headless page check. Rebuilt `dist`, `docs` and README were identical to the committed ones.
 
 ### Gate 5 red team
 1. **Weakest component:** CI has never run. Linux and Node 24 are untested until the first push.
 2. **Kill mode:** an outdated `dist/`, which the Action runs. CI rebuilds it and fails on a difference.
-3. **Hidden edge:** the commits contain a personal email address, which a push would publish.
+3. **Hidden edge:** the commits contained a personal email address, which a push would have published. Rewritten to the GitHub no-reply address before the push.
 4. **Upgrade:** confirmation by maintainers.
 
 After pruning, `.cache/tools` is gone. `scripts/verify-oracles.ts` and `study/compare.ts` need those binaries again (`VERDICTLINT_TOOLS`).
 
+## Hardening pass (2026-12-25)
+1. **Precision on the released rules.** The rules were committed as final first, then run on a third sample nobody had looked at (`python3 study/fetch.py unseen`). No rule was changed because of it. The review standard became stricter: a finding is wrong if the step would go red anyway.
+2. **Parser against shfmt.** Four of the six differences were real gaps: substitutions in heredocs (two scripts) and in `case` patterns, and `time VAR=x cmd` in the comparison itself. Fixed, with cases. The other two are PowerShell scripts that both parsers reject.
+3. **Fixes.** Every error-level rule proposes a change. The engine scans the patched file before showing one. Tests also run the scripts in a real bash with a failing stub.
+4. **Packaging.** The packed tarball, installed in an empty directory, finds nothing in this repository's own workflows.
+5. **Disclosure drafts.** Checked again against the live files. Two points were dropped.
+
+### Red team
+1. **Weakest component:** a step where a later command needs the output of the failed one goes red by itself. This is most of what the unseen sample got wrong. A rule for `--no-build` and missing files would help, and would need a new sample to measure.
+2. **Kill mode:** a fix that is correct for the exit status and wrong for the author. The first fix for retry loops removed the retries and still passed the scan. Found by reading the fixes for real findings. It now keeps them, and a test counts the attempts.
+3. **Hidden edge:** two edits at one place, checking fixes for thousands of commands, and two workflows that would both have got a job called `verdict-gate`. All fixed, with tests.
+4. **Known wrong finding, left in:** `$(make path) --version`. When `make` fails there is no command to run and the step goes red. Changing the rule now would make the measurement describe another build.
+5. **Upgrade:** confirmation by maintainers.
+
 ## Next command
-None. Waiting for a go-ahead to push. The steps are in `LAUNCH.md` (local only).
+None. Not done, and waiting for a go-ahead: npm publish, a release tag, the drafts in `UPSTREAM.md`, any post.

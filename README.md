@@ -11,11 +11,17 @@ This step passes even when every test fails. GitHub runs it with `bash -e`, with
 verdictlint follows the exit status of each test, lint, type-check, build and scan command through the script, the step, the job and the merge gate, and reports where it gets lost.
 
 ```
-$ npx verdictlint
+$ verdictlint
 .github/workflows/ci.yml:9:14  error  VL101  If `pytest` fails, the step still passes: the pipeline returns the status of `tee`, and pipefail is off.
     pytest -q
     fix: Run the step with `shell: bash`, which adds `-o pipefail`. This applies to every pipeline in the step.
+    replace line 9 with:
+
+      - shell: bash
+        run: pytest -q | tee pytest.log
 ```
+
+Fixes are complete lines to copy, with line numbers of the file as it is. Each one is checked before it is shown: the patched file is scanned again, and a change that does not clear the finding, or that adds another, is dropped.
 
 It runs offline, needs no token and never executes anything it reads.
 
@@ -27,11 +33,11 @@ Measured on 2026-12-25 over 8,797 workflow files from 1,042 public repositories.
 | Repositories with at least one finding | Over 5,000 stars | 100 to 1,000 stars | Both |
 |---|---:|---:|---:|
 | Repositories with workflows | 550 | 492 | 1,042 |
-| **Any error-level finding** | **20 (3.6%)** | **11 (2.2%)** | **31 (3%)** |
-| `VL101` pipe-discards-verdict | 3 | 1 | 4 |
+| **Any error-level finding** | **19 (3.5%)** | **11 (2.2%)** | **30 (2.9%)** |
+| `VL101` pipe-discards-verdict | 2 | 1 | 3 |
 | `VL102` and-list-discards-verdict | 3 | 1 | 4 |
 | `VL103` status-overwritten | 0 | 1 | 1 |
-| `VL104` fallback-discards-verdict (warning) | 15 | 4 | 19 |
+| `VL104` fallback-discards-verdict (warning) | 14 | 4 | 18 |
 | `VL105` native-status-overwritten | 14 | 8 | 22 |
 | `VL106` tolerated-verdict-unread (warning) | 14 | 5 | 19 |
 | `VL201` conclusion-check-is-constant | 0 | 0 | 0 |
@@ -41,23 +47,27 @@ Measured on 2026-12-25 over 8,797 workflow files from 1,042 public repositories.
 
 - **Merge gates.** 290 of these repositories publish required checks that match a job in their pull request workflows. In 27 of them (9.3%), at least one upstream job can fail while every required check stays green or skipped (`VL205`).
 - **Real runs.** Among pull request runs in which only a `VL205` job failed, 21 runs in 4 repositories showed the state of the required checks. None had a red or missing required check. This is a small check, not proof.
-- **Precision.** On 376 further repositories, fetched after the rules were tuned, all 58 error-level findings were reviewed one by one: 55 were correct (94.8%), and 33 (56.9%) looked worth fixing. The first census run had been worse: 166 of 208 (79.8%), mostly because of how GitHub names skipped matrix jobs. Those errors are now regression tests, and the table uses the corrected engine. The reviewer was the AI assistant that helped build the tool, not the maintainers of the repositories.
-- **Why not grep.** Searching for test commands piped into `tee`, `tail` and similar finds 146 places. 5 of them lose the exit status.
-- **Other linters.** On the lines behind 63 error-level findings, actionlint 1.7.12 (with shellcheck 0.12.0) reported something on 0, and zizmor 1.33.1 on 6. Their rule names are in `results/comparison.json`.
-- **Speed.** 2.6 ms for a typical file and 203.7 ms for a 1 MB file (median, Apple M2, Node v22.20.0, 2026-12-25). A CLI run including start-up takes 46.6 ms.
+- **Precision.** After the rules were final, they were run on 564 repositories they had never seen. All 86 error-level findings were reviewed one by one: **78 were correct (90.7%)**, and 45 (52.3%) looked worth fixing. Most of the wrong ones were steps that would go red anyway, because a later command needed what the failed one should have produced. On 376 earlier repositories, whose findings had led to fixes, the same build gets 36 of 39 (92.3%). The very first run had 166 of 208 (79.8%). The reviewer was the AI assistant that helped build the tool, not the maintainers of the repositories.
+- **Fixes.** All 275 error-level findings in these repositories come with a proposed change. After applying every one, 144 of the 144 affected files scan without errors. Some merge-gate fixes add a job, which then has to be made a required check in the repository settings.
+- **Shell parser.** Compared with shfmt 3.15.0 on 7,838 public workflow scripts, it finds the same commands in 7,836. Both reject the other 2: they are PowerShell scripts in jobs whose runner is only known at run time, where a Linux shell is assumed. The report lists such scripts as not parsed.
+- **Why not grep.** Searching for test commands piped into `tee`, `tail` and similar finds 146 places. 4 of them lose the exit status.
+- **Other linters.** On the lines behind 62 error-level findings, actionlint 1.7.12 (with shellcheck 0.12.0) reported something on 0, and zizmor 1.33.1 on 6. Their rule names are in `results/comparison.json`.
+- **Speed.** 3.1 ms for a typical file and 390.6 ms for a 1 MB file (median, Apple M2, Node v22.20.0, 2026-12-25). A CLI run including start-up takes 46.1 ms.
 <!-- results:end -->
 
 The sample comes from GitHub search in ten languages, by stars. It is not a random sample, and private repositories may differ. A finding shows that a failure *would* be hidden, not that one has been. Method and scripts are in [`study/`](study/).
 
 ## Use it
 
+verdictlint is not on npm yet, so run it from this repository (Node 22 or later):
+
 ```sh
-npx verdictlint                         # the workflows and actions in this repository
-npx verdictlint --required ci-ok        # also simulate the merge gate
-npx verdictlint --sarif --output r.sarif
+npx github:MACVXACE/verdictlint         # the workflows and actions in this repository
+npx github:MACVXACE/verdictlint --required ci-ok   # also simulate the merge gate
+npx github:MACVXACE/verdictlint --sarif --output r.sarif
 ```
 
-As a GitHub Action, with results in code scanning:
+As a GitHub Action, with results in code scanning. There is no release yet, so pin the full commit SHA you have reviewed in place of `main`:
 
 ```yaml
 jobs:
@@ -68,7 +78,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v7
-      - uses: MACVXACE/verdictlint@v0.1.0
+      - uses: MACVXACE/verdictlint@main
         with:
           required-checks: |
             ci-ok
@@ -117,9 +127,9 @@ Exact triggers and exclusions are in [SPEC.md](SPEC.md).
 
 ## Limits
 
-- Scripts, Makefiles and package scripts that a workflow calls are not opened. Neither are third-party actions, or commands inside `docker exec` and heredocs.
+- Scripts, Makefiles and package scripts that a workflow calls are not opened. Neither are third-party actions, or commands passed as text to another shell (`docker exec sh -c '…'`, `ssh host <<EOF`).
 - `cmd` and Python steps are not analysed. Nor are scripts the parser does not fully understand. Every report counts them.
-- A finding means that this command failing *on its own* leaves the step green. If a later command depends on it, that one may still fail.
+- A finding means that this command failing *on its own* leaves the step green. If a later command depends on it, that one may still fail and turn the step red. This is the most common kind of wrong finding, for example `dotnet build` followed by `dotnet publish --no-build`.
 - Only known tools count as verdicts. A custom `./check.sh | tee log` is not reported.
 - With `--required`, a gate that tests an *output* or downloads an artifact of the failed job is assumed to work, so some holes are missed.
 - The workflow file does not say which checks are required. Without `--required`, gate jobs are judged by their shape.
@@ -131,9 +141,9 @@ Exact triggers and exclusions are in [SPEC.md](SPEC.md).
 |---|---|
 | The rules do what the specification says | `tests/parity/spec.json`: expected results written from the specification, before the code they test |
 | Exit statuses are predicted correctly | Generated scripts run in real bash, sh and PowerShell: `results/oracles.json` |
-| Shell scripts are parsed correctly | Same commands as shfmt's AST on public workflow scripts: `results/oracles.json` |
+| Shell scripts are parsed correctly | Same commands as shfmt's AST on public workflow scripts, counted above: `results/oracles.json` |
 | SARIF is valid | Checked against the OASIS 2.1.0 schema |
-| Proposed fixes work | Each fix is applied and the file is analysed again |
+| Proposed fixes work | Each fix is applied and the file is scanned again: no error is left. The scripts among them also run in a real bash with a failing stub: green before, red after |
 | The numbers above are real | Generated from `results/`, and re-derived by `study/verify_results.py`, which shares no code with the tool |
 
 ```sh
@@ -141,6 +151,6 @@ npm ci && npm run typecheck && npm run lint && npm run build && npm test
 python3 study/verify_results.py
 ```
 
-Try it in the browser: open `docs/index.html` through any static server. The page analyses your workflow locally, and its content security policy blocks network requests.
+Try it in the browser: <https://macvxace.github.io/verdictlint/>. The page analyses your workflow locally, and its content security policy blocks network requests.
 
 MIT licensed.

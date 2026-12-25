@@ -1,6 +1,6 @@
 {
- "findings": 63,
- "files": 35,
+ "findings": 62,
+ "files": 34,
  "rules": [
   "VL101",
   "VL102",

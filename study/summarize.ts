@@ -5,7 +5,7 @@ import { RULES } from "../src/index.ts";
 interface Rec { id: string; stratum: "popular" | "mid"; files: number; coverage?: Record<string, number>; rules?: Record<string, number>; piped?: number; requiredChecks?: number; requiredMatched?: number; holes?: number }
 const read = <T>(f: string): T => JSON.parse(readFileSync(f, "utf8")) as T;
 const { records, engine, fetched, truncatedFiles } = read<{ engine: string; fetched: string; truncatedFiles: number; records: Rec[] }>("results/census-records.json");
-const review = read<{ freshRepositories: number; items: { sample: string; rule: string; severity: string; correct: boolean; worthFixing: boolean }[]; }>("results/review.json");
+const review = read<{ freshRepositories: number; unseenRepositories: number; items: { sample: string; rule: string; severity: string; correct: boolean; worthFixing: boolean }[]; }>("results/review.json");
 const comparison = read<object>("results/comparison.json");
 const pct = (a: number, b: number) => (b === 0 ? 0 : Math.round((1000 * a) / b) / 10);
 const errors = RULES.filter((r) => r.severity === "error" && r.id !== "VL205").map((r) => r.id);
@@ -36,12 +36,14 @@ const out = {
   engine, date: fetched, truncatedFiles,
   all: group(records), popular: group(records.filter((r) => r.stratum === "popular")), mid: group(records.filter((r) => r.stratum === "mid")),
   review: {
+    unseenRepositories: review.unseenRepositories,
+    unseen: tally(review.items.filter((x) => x.sample === "unseen")),
     freshRepositories: review.freshRepositories,
     fresh: tally(review.items.filter((x) => x.sample === "fresh")),
     firstRun: tally(review.items.filter((x) => x.sample === "census" && x.severity === "error")),
     firstRunWarnings: tally(review.items.filter((x) => x.sample === "census" && x.severity === "warning")),
   },
-  comparison, gateOracle: read<object>("results/gate-oracle.json"),
+  comparison, gateOracle: read<object>("results/gate-oracle.json"), fixes: read<object>("results/fixes.json"),
 };
 writeFileSync("results/census.json", `${JSON.stringify(out, null, 1)}\n`);
 console.log(JSON.stringify(out, null, 1));

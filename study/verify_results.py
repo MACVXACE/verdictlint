@@ -51,7 +51,7 @@ def verify(name, rows):
 verify("all", records)
 verify("popular", [r for r in records if r["stratum"] == "popular"])
 verify("mid", [r for r in records if r["stratum"] == "mid"])
-SETS = {"fresh": ("fresh", "error"), "firstRun": ("census", "error"), "firstRunWarnings": ("census", "warning")}
+SETS = {"unseen": ("unseen", "error"), "fresh": ("fresh", "error"), "firstRun": ("census", "error"), "firstRunWarnings": ("census", "warning")}
 for name, (sample, severity) in SETS.items():
     items = [i for i in review["items"] if i["sample"] == sample and i["severity"] == severity]
     correct, worth = sum(i["correct"] for i in items), sum(i["worthFixing"] for i in items)
@@ -60,6 +60,9 @@ for name, (sample, severity) in SETS.items():
     })
 check("review.unique", len({(i["sample"], i["id"]) for i in review["items"]}), len(review["items"]))
 check("review.freshRepositories", census["review"]["freshRepositories"], review["freshRepositories"])
+check("review.unseenRepositories", census["review"]["unseenRepositories"], review["unseenRepositories"])
+check("fixes", census["fixes"], load("fixes.json"))
+check("fixes covers the final samples", census["fixes"]["errors"] >= sum(1 for i in review["items"] if i["sample"] in ("fresh", "unseen")), True)
 check("comparison", census["comparison"], comparison)
 check("gateOracle", census["gateOracle"], load("gate-oracle.json"))
 check("gateOracle has runs", census["gateOracle"]["runs"] > 0, True)

@@ -48,6 +48,14 @@ for (const [width, height, scheme] of [[1280, 800, "light"], [1280, 800, "dark"]
     check(sarif.version === "2.1.0" && sarif.runs[0].results.length === 1, "SARIF download");
     await page.getByRole("button", { name: "Apply fix" }).click();
     check((await page.locator("#status").textContent()) === "No findings", "applying the fix did not clear the finding");
+    // Every other example with findings can also be cleared with its own fixes.
+    for (const name of names) {
+      await page.locator("#examples button", { hasText: name }).click();
+      for (let i = 0; i < 10 && (await page.getByRole("button", { name: "Apply fix" }).count()) > 0; i++) await page.getByRole("button", { name: "Apply fix" }).first().click();
+      check((await page.locator("#findings .level.error").count()) === 0, `${name}: errors left after applying the fixes`);
+    }
+    await page.locator("#examples button").first().click();
+    check((await page.locator(".diff ins").allTextContents()).every((l) => !l.startsWith("+")), "copied lines would contain diff signs");
     await page.locator("#source").fill("on: push\njobs:\n  a: [<img src=x onerror=alert(1)>");
     await page.waitForFunction(() => document.querySelector("#status").textContent === "Not checked");
     check((await page.locator("main img").count()) === 0, "input was rendered as HTML");

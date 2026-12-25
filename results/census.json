@@ -11,24 +11,24 @@
    "unparsedFiles": 5,
    "jobs": 19018,
    "scripts": 52254,
-   "analyzed": 51666,
-   "inconclusive": 103,
+   "analyzed": 51696,
+   "inconclusive": 73,
    "unsupportedShell": 475,
    "unparsed": 10,
    "verdictCommands": 10399,
-   "reachesStep": 9920,
-   "handled": 215,
+   "reachesStep": 9948,
+   "handled": 217,
    "masked": 125,
-   "undecided": 139,
+   "undecided": 109,
    "assumedShell": 2267,
    "reusableCalls": 2219
   },
-  "withErrorFinding": 31,
-  "withErrorFindingPct": 3,
+  "withErrorFinding": 30,
+  "withErrorFindingPct": 2.9,
   "rules": {
    "VL101": {
-    "findings": 5,
-    "repositories": 4
+    "findings": 4,
+    "repositories": 3
    },
    "VL102": {
     "findings": 4,
@@ -39,15 +39,15 @@
     "repositories": 1
    },
    "VL104": {
-    "findings": 63,
-    "repositories": 19
+    "findings": 46,
+    "repositories": 18
    },
    "VL105": {
     "findings": 52,
     "repositories": 22
    },
    "VL106": {
-    "findings": 23,
+    "findings": 37,
     "repositories": 19
    },
    "VL201": {
@@ -69,8 +69,8 @@
   },
   "piped": {
    "total": 146,
-   "masked": 5,
-   "maskedPct": 3.4
+   "masked": 4,
+   "maskedPct": 2.7
   },
   "gates": {
    "withRequiredChecks": 348,
@@ -89,24 +89,24 @@
    "unparsedFiles": 0,
    "jobs": 15218,
    "scripts": 42152,
-   "analyzed": 41693,
-   "inconclusive": 90,
+   "analyzed": 41721,
+   "inconclusive": 62,
    "unsupportedShell": 359,
    "unparsed": 10,
    "verdictCommands": 7968,
-   "reachesStep": 7559,
-   "handled": 187,
+   "reachesStep": 7585,
+   "handled": 189,
    "masked": 96,
-   "undecided": 126,
+   "undecided": 98,
    "assumedShell": 2086,
    "reusableCalls": 1804
   },
-  "withErrorFinding": 20,
-  "withErrorFindingPct": 3.6,
+  "withErrorFinding": 19,
+  "withErrorFindingPct": 3.5,
   "rules": {
    "VL101": {
-    "findings": 4,
-    "repositories": 3
+    "findings": 3,
+    "repositories": 2
    },
    "VL102": {
     "findings": 3,
@@ -117,15 +117,15 @@
     "repositories": 0
    },
    "VL104": {
-    "findings": 57,
-    "repositories": 15
+    "findings": 40,
+    "repositories": 14
    },
    "VL105": {
     "findings": 32,
     "repositories": 14
    },
    "VL106": {
-    "findings": 17,
+    "findings": 31,
     "repositories": 14
    },
    "VL201": {
@@ -147,8 +147,8 @@
   },
   "piped": {
    "total": 142,
-   "masked": 4,
-   "maskedPct": 2.8
+   "masked": 3,
+   "maskedPct": 2.1
   },
   "gates": {
    "withRequiredChecks": 218,
@@ -167,15 +167,15 @@
    "unparsedFiles": 5,
    "jobs": 3800,
    "scripts": 10102,
-   "analyzed": 9973,
-   "inconclusive": 13,
+   "analyzed": 9975,
+   "inconclusive": 11,
    "unsupportedShell": 116,
    "unparsed": 0,
    "verdictCommands": 2431,
-   "reachesStep": 2361,
+   "reachesStep": 2363,
    "handled": 28,
    "masked": 29,
-   "undecided": 13,
+   "undecided": 11,
    "assumedShell": 181,
    "reusableCalls": 415
   },
@@ -237,13 +237,21 @@
   }
  },
  "review": {
+  "unseenRepositories": 564,
+  "unseen": {
+   "reviewed": 86,
+   "correct": 78,
+   "precisionPct": 90.7,
+   "worthFixing": 45,
+   "worthFixingPct": 52.3
+  },
   "freshRepositories": 376,
   "fresh": {
-   "reviewed": 58,
-   "correct": 55,
-   "precisionPct": 94.8,
+   "reviewed": 39,
+   "correct": 36,
+   "precisionPct": 92.3,
    "worthFixing": 33,
-   "worthFixingPct": 56.9
+   "worthFixingPct": 84.6
   },
   "firstRun": {
    "reviewed": 208,
@@ -261,8 +269,8 @@
   }
  },
  "comparison": {
-  "findings": 63,
-  "files": 35,
+  "findings": 62,
+  "files": 34,
   "rules": [
    "VL101",
    "VL102",
@@ -296,5 +304,13 @@
   "requiredCheckRedOrMissing": 0,
   "excludedOlderWorkflow": 1,
   "unreadable": 2
+ },
+ "fixes": {
+  "date": "2026-12-25",
+  "engine": "0.1.0",
+  "errors": 275,
+  "withFix": 275,
+  "files": 144,
+  "filesWithoutErrorsAfterFixing": 144
  }
 }

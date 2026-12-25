@@ -10,13 +10,14 @@ import { isScalar, isSeq, type Scalar, type Source } from "./yaml.ts";
 export interface Candidate { description: string; edits: Edit[]; requires: string | null }
 
 const quoted = (ids: string[]) => ids.map((i) => `\`${i}\``).join(", ");
-const applyEdits = (text: string, edits: Edit[]) => [...edits].sort((a, b) => b.start - a.start).reduce((t, e) => t.slice(0, e.start) + e.text + t.slice(e.end), text);
+// Of two edits at one place, the insertion comes first in the result.
+const applyEdits = (text: string, edits: Edit[]) => [...edits].sort((a, b) => b.start - a.start || b.end - a.end).reduce((t, e) => t.slice(0, e.start) + e.text + t.slice(e.end), text);
 export const applyFix = (text: string, fix: { edits: Edit[] }): string => applyEdits(text, fix.edits);
 
 /** The same edits as whole lines, ready to copy. */
 export function changes(text: string, edits: Edit[]): Change[] {
   const spans: { from: number; to: number; edits: Edit[] }[] = [];
-  for (const e of [...edits].sort((a, b) => a.start - b.start)) {
+  for (const e of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const from = text.lastIndexOf("\n", e.start - 1) + 1;
     const eol = text.indexOf("\n", e.end > e.start && text[e.end - 1] === "\n" ? e.end - 1 : e.end);
     const to = eol < 0 ? text.length : eol;
