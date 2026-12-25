@@ -1,0 +1,1314 @@
+{
+ "note": "Hand-written from SPEC.md before the engine existed. 'at' is a substring of the expected line (first match).",
+ "cases": [
+  {
+   "id": "pipe-tee-default-shell",
+   "why": "default bash has no pipefail",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "pipe-tee-shell-bash",
+   "why": "explicit bash adds pipefail",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    "        shell: bash",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-tee-defaults-shell-bash",
+   "why": "workflow default applies",
+   "workflow": [
+    "on: push",
+    "defaults:",
+    "  run:",
+    "    shell: bash",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-tee-job-default-overrides",
+   "why": "job default wins over workflow default",
+   "workflow": [
+    "on: push",
+    "defaults:",
+    "  run:",
+    "    shell: bash",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    defaults:",
+    "      run:",
+    "        shell: sh",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "pipe-tee-set-pipefail",
+   "why": "set -o pipefail in script",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          set -euo pipefail",
+    "          pytest -q | tee out.txt",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-tee-pipefail-after",
+   "why": "pipefail set too late",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    "          set -o pipefail",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "pipe-tee-pipestatus",
+   "why": "status read by hand",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    "          exit ${PIPESTATUS[0]}",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-tee-pipestatus-too-late",
+   "why": "nothing reads the status",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          go test ./... | tee out.txt",
+    "          echo done",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "go test"
+    }
+   ]
+  },
+  {
+   "id": "pipe-log-grepped-later",
+   "why": "log inspected by hand",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest -q | tee out.txt",
+    "          if grep -q FAILED out.txt; then exit 1; fi",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-unknown-sink",
+   "why": "tparse has its own exit status",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          go test -json ./... | tparse -all",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-multistage",
+   "why": "all later stages pass through",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo test 2>&1 | sed 's/x/y/' | tee log",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo test"
+    }
+   ]
+  },
+  {
+   "id": "pipe-version-query",
+   "why": "not a verdict",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          make -version | tee v.txt",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-line-continuation",
+   "why": "continuations join",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test \\",
+    "            -- --ci \\",
+    "            2>&1 | tee log",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "pipe-inside-quotes",
+   "why": "text, not a pipeline",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          echo \"pytest -q | tee out.txt\"",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-in-comment",
+   "why": "comment",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          # pytest | tee out",
+    "          echo hi",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-in-heredoc",
+   "why": "heredoc body is data",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cat <<'EOT' > run.sh",
+    "          pytest | tee out",
+    "          EOT",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-container-sh",
+   "why": "container default is sh -e",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    container: node:22",
+    "    steps:",
+    "      - run: |",
+    "          npm test | tee log",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "process-substitution",
+   "why": "status of pytest is kept",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          pytest > >(tee out.txt)",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pipe-in-assignment",
+   "why": "pipe inside substitution",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          OUT=$(pytest -q | tail -5)",
+    "          echo \"$OUT\"",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "and-echo-then-more",
+   "why": "errexit ignores non-final && operands",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test && echo ok",
+    "          echo next",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL102",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "and-echo-last",
+   "why": "list status is the step status",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test && echo ok",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "and-in-subshell",
+   "why": "subshell status triggers errexit",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          (cd app && npm test && echo ok)",
+    "          echo next",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "and-in-braces",
+   "why": "brace group does not re-arm errexit",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          { npm test && echo ok; }",
+    "          echo next",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL102",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "and-final-operand",
+   "why": "final operand triggers errexit",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cd app && npm test",
+    "          echo next",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "and-or-exit",
+   "why": "fallback fails the step",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test && echo ok || exit 1",
+    "          echo next",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "export-substitution",
+   "why": "export returns 0",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          export OUT=\"$(pytest -q)\"",
+    "          echo done",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL103",
+     "at": "pytest -q"
+    }
+   ]
+  },
+  {
+   "id": "plain-assignment-substitution",
+   "why": "assignment keeps the status",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          OUT=\"$(pytest -q)\"",
+    "          echo done",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "custom-shell-no-errexit",
+   "why": "template drops -e",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "          echo done",
+    "        shell: bash {0}",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL103",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "background-bare-wait",
+   "why": "bare wait returns 0",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run lint &",
+    "          npm run build",
+    "          wait",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL103",
+     "at": "npm run lint"
+    }
+   ]
+  },
+  {
+   "id": "background-wait-pid",
+   "why": "wait on a pid returns its status",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run lint &",
+    "          pid=$!",
+    "          npm run build",
+    "          wait $pid",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "or-true",
+   "why": "fallback always succeeds",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run lint || true",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npm run lint"
+    }
+   ]
+  },
+  {
+   "id": "or-echo",
+   "why": "echo succeeds",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          mypy src || echo \"types failed\"",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "mypy src"
+    }
+   ]
+  },
+  {
+   "id": "or-exit-1",
+   "why": "fallback fails",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          mypy src || { echo bad; exit 1; }",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "or-flag",
+   "why": "author records the failure",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test || FAILED=1",
+    "          [ -z \"$FAILED\" ]",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "or-rc",
+   "why": "status captured",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test || rc=$?",
+    "          exit $rc",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "set-plus-e-unread",
+   "why": "explicit opt-out, never read",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          set +e",
+    "          npm test",
+    "          echo done",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "set-plus-e-read",
+   "why": "status captured",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          set +e",
+    "          npm test",
+    "          rc=$?",
+    "          echo done",
+    "          exit $rc",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "if-command",
+   "why": "tested on purpose",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          if npm test; then echo ok; else echo bad; fi",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "suppressed-with-reason",
+   "why": "documented",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          # verdictlint: ignore VL104 -- advisory until Q2",
+    "          npm run lint || true",
+    ""
+   ],
+   "expect": [],
+   "suppressed": 1
+  },
+  {
+   "id": "suppression-without-reason",
+   "why": "reason is mandatory",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run lint || true # verdictlint: ignore VL104",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL104",
+     "at": "npm run lint"
+    }
+   ]
+  },
+  {
+   "id": "pwsh-overwritten",
+   "why": "only the last native status is returned",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          dotnet test",
+    "          dotnet pack",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL105",
+     "at": "dotnet test"
+    }
+   ]
+  },
+  {
+   "id": "pwsh-last-native",
+   "why": "cmdlets do not touch LASTEXITCODE",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          dotnet test",
+    "          Write-Host done",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pwsh-checked",
+   "why": "status read",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          dotnet test",
+    "          if ($LASTEXITCODE -ne 0) { exit 1 }",
+    "          dotnet pack",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "pwsh-preference",
+   "why": "native failures terminate",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          $PSNativeCommandUseErrorActionPreference = $true",
+    "          dotnet test",
+    "          dotnet pack",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "windows-explicit-bash",
+   "why": "bash on Windows has errexit",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "          npm run build",
+    "        shell: bash",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "matrix-windows-leg",
+   "why": "the Windows leg runs pwsh",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ${{ matrix.os }}",
+    "    strategy:",
+    "      matrix:",
+    "        os: [ubuntu-latest, windows-latest]",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "          npm run build",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL105",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "coe-unread",
+   "why": "outcome never read",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "        continue-on-error: true",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL106",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "coe-outcome-read",
+   "why": "outcome read",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - id: t",
+    "        run: |",
+    "          npm test",
+    "        continue-on-error: true",
+    "      - if: steps.t.outcome == 'failure'",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "coe-conclusion-constant",
+   "why": "conclusion is success after continue-on-error",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - id: t",
+    "        run: |",
+    "          npm test",
+    "        continue-on-error: true",
+    "      - if: steps.t.conclusion == 'failure'",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL106",
+     "at": "npm test"
+    },
+    {
+     "rule": "VL201",
+     "at": "steps.t.conclusion"
+    }
+   ]
+  },
+  {
+   "id": "conclusion-without-coe",
+   "why": "conclusion is accurate here",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - id: t",
+    "        run: |",
+    "          npm test",
+    "      - if: failure() && steps.t.conclusion == 'failure'",
+    "        run: echo report",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "coe-expression",
+   "why": "not a literal",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test",
+    "        continue-on-error: ${{ matrix.experimental }}",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-plain-needs",
+   "why": "skipped when a need fails",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL202",
+     "at": "ci-ok:"
+    }
+   ]
+  },
+  {
+   "id": "gate-always-echo",
+   "why": "green whatever happened",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: always()",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL203",
+     "at": "ci-ok:"
+    }
+   ]
+  },
+  {
+   "id": "gate-correct",
+   "why": "reads every result",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: always()",
+    "    steps:",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-omits",
+   "why": "lint is never checked",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    if: always()",
+    "    steps:",
+    "      - run: |",
+    "          if [ \"${{ needs.test.result }}\" != success ]; then exit 1; fi",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL204",
+     "at": "ci-ok:"
+    }
+   ]
+  },
+  {
+   "id": "gate-omits-ancestor",
+   "why": "a failed setup makes test skipped, which is not success",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  setup:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm ci",
+    "  test:",
+    "    needs: setup",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [setup, test]",
+    "    if: always()",
+    "    steps:",
+    "      - run: |",
+    "          if [ \"${{ needs.test.result }}\" != success ]; then exit 1; fi",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-environment",
+   "why": "approval gate",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    environment: production",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-required-hole",
+   "why": "both upstream jobs can fail without a red required check",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  lint:"
+    },
+    {
+     "rule": "VL205",
+     "at": "  test:"
+    }
+   ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "gate-required-all-listed",
+   "why": "upstream jobs are required themselves",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "ci-ok",
+    "lint",
+    "test"
+   ]
+  },
+  {
+   "id": "gate-required-unlisted",
+   "why": "ci-ok guards nothing",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: echo ok",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "lint",
+    "test"
+   ]
+  },
+  {
+   "id": "required-real-job-hole",
+   "why": "any required job with needs has this hole",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  lint:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm run lint",
+    "  test:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ci-ok:",
+    "    runs-on: ubuntu-latest",
+    "    needs: [lint, test]",
+    "    steps:",
+    "      - run: npm run build",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL205",
+     "at": "  lint:"
+    },
+    {
+     "rule": "VL205",
+     "at": "  test:"
+    }
+   ],
+   "required": [
+    "ci-ok"
+   ]
+  },
+  {
+   "id": "clean-basic",
+   "why": "ordinary workflow",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm ci",
+    "          npm test",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "composite-action",
+   "why": "composite steps are analysed",
+   "workflow": [
+    "name: x",
+    "description: y",
+    "runs:",
+    "  using: composite",
+    "  steps:",
+    "    - shell: sh",
+    "      run: npm test | tee log",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "expression-in-command",
+   "why": "opaque command",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          ${{ matrix.cmd }} | tee log",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "invalid-yaml",
+   "why": "input error",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t: [",
+    ""
+   ],
+   "expect": [],
+   "error": true
+  },
+  {
+   "id": "not-a-workflow",
+   "why": "input error",
+   "workflow": [
+    "hello: world",
+    ""
+   ],
+   "expect": [],
+   "error": true
+  }
+ ]
+}
