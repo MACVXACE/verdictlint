@@ -126,5 +126,19 @@ After pruning, `.cache/tools` is gone. `scripts/verify-oracles.ts` and `study/co
 5. **Known wrong finding, left in:** `$(make path) --version`. When `make` fails there is no command to run and the step goes red. Changing the rule now would make the measurement describe another build.
 6. **Upgrade:** confirmation by maintainers.
 
+## Finishing pass (2026-12-25)
+1. **Why half of the correct findings were not worth fixing.** Almost none were informational commands. They were builds whose failure a later command shows. So the level now depends on the job: a lost build is an error only when nothing later uses its output (SPEC, "Lost builds"). Server scripts are not checks any more.
+2. **Measured twice.** On the 564 repositories that led to the split, and on 549 fetched after commit a52570f had frozen it. The second number is lower and is the one to quote. Both are in the README, with what the split costs.
+3. **`VL206`** reports gates that miss `abandoned`.
+4. **CI** installs without install scripts, runs the action and the CLI on this repository, and checks both reports against the SARIF schema.
+5. **Speed** was measured four times while other programs were using the machine. The second run is kept: its typical-file time is the median of the four. The slowest runs took about twice as long.
+6. **Drafts:** four left of seven. One had been fixed by somebody else the day before.
+
+### Red team
+1. **Weakest component:** the labels. One reviewer, who also built the tool. The two samples differ a lot in how many lost builds count as correct, which shows how much depends on the reading.
+2. **Known wrong findings, left in** because the rules were frozen: `make && ...` where the next line reads the result file, and gate findings for jobs whose `if:` excludes pull requests.
+3. **Gate findings repeat.** One broken gate gives one finding per job behind it, which inflates both counts. The README therefore also counts repositories.
+4. **Upgrade:** follow `if:` conditions on the event when simulating the merge gate. This needs a new sample.
+
 ## Next command
 None. Not done, and waiting for a go-ahead: npm publish, a release tag, the drafts in `UPSTREAM.md`, any post.

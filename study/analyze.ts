@@ -70,7 +70,7 @@ for (const file of readdirSync(RAW).filter((f) => strata.test(f)).sort()) {
     const rules = Object.fromEntries(RULES.filter((x) => x.id !== "VL205").map((x) => [x.id, r.findings.filter((f) => f.rule === x.id).length]));
     const coverage = Object.fromEntries(Object.entries(r.coverage).filter(([k]) => k !== "unmatchedRequired" && k !== "suppressed"));
     records.push({
-      id, stratum, language, files: files.length, coverage, rules, piped: files.reduce((n, f) => n + piped(f.text), 0),
+      id, stratum, language, files: files.length, coverage, rules, errors: r.findings.filter((f) => f.severity === "error").length, piped: files.reduce((n, f) => n + piped(f.text), 0),
       requiredChecks: checks.length, requiredMatched: gated ? checks.length - gated.coverage.unmatchedRequired.length : 0,
       holes: gated ? gated.findings.filter((f) => f.rule === "VL205").length : 0,
     });

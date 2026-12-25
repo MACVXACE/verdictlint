@@ -8,31 +8,34 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Unit tests
         run: |
           mkdir -p logs
           pytest -q tests/ 2>&1 | tee logs/pytest.txt
       - name: Upload log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pytest
           path: logs/pytest.txt
 ` },
-  { name: "Gate that cannot block", required: "ci-ok", text: `name: CI
+  { name: "Skipped required job", required: "ci-ok", text: `name: CI
 on: pull_request
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm ci
       - run: npm run lint
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: \${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm ci
       - run: npm test
   ci-ok:
@@ -40,6 +43,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo "All checks passed"
+` },
+  { name: "Runner never came", required: "ci-ok", text: `name: CI
+on: pull_request
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: \${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm test
+  ci-ok:
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any needed job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+` },
+  { name: "Multi-line script", required: "", text: `name: Checks
+on: pull_request
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint and test
+        run: |
+          npm ci
+          npm run lint && echo "Lint passed"
+          npm test && echo "Tests passed"
+          echo "Finished at $(date)"
 ` },
   { name: "Windows runner", required: "", text: `name: Build
 on: push
@@ -50,33 +88,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: \${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test and pack
         run: |
           dotnet test --configuration Release
           dotnet pack --configuration Release
-` },
-  { name: "&& in the middle", required: "", text: `name: Release
-on:
-  push:
-    tags: ["v*"]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build and package
-        shell: bash
-        run: |
-          cargo build --release && strip target/release/app
-          tar czf app.tar.gz -C target/release app
-      - name: Integration tests
-        id: integration
-        continue-on-error: true
-        run: cargo test --test integration
-      - name: Report
-        if: steps.integration.conclusion == 'failure'
-        run: exit 1
 ` },
   { name: "Clean", required: "ci-ok", text: `name: CI
 on: pull_request
@@ -84,13 +100,13 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm ci
       - run: npm run lint
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm ci
       - name: Tests
         shell: bash

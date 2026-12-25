@@ -22,5 +22,5 @@ test("built page: strict CSP, no inline script or style, no external resource", 
 
 test("each example shows what its name says", () => {
   const found = EXAMPLES.map((e) => analyze([{ path: "w.yml", text: e.text }], e.required ? { required: [e.required] } : {}).findings.map((f) => f.rule));
-  expect(found).toEqual([["VL101"], ["VL205", "VL205"], ["VL105"], ["VL102", "VL106", "VL201"], []]);
+  expect(found).toEqual([["VL101"], ["VL205", "VL205"], ["VL206"], ["VL102", "VL102"], ["VL105"], []]);
 });

@@ -53,6 +53,8 @@ button[aria-pressed="true"] { background: var(--strong); color: var(--on-strong)
 .diff del::before { content: "- "; }
 .diff ins::before { content: "+ "; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.note { color: var(--soft); font-size: 13px; }
+.snippet { margin: 10px 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); overflow-x: auto; }
 .empty { padding: 16px 12px; }
 #coverage { padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel); color: var(--soft); font-size: 13px; }
 #coverage ul { margin: 6px 0 0; padding-left: 18px; }

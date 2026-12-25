@@ -33,26 +33,45 @@ Measured on 2026-12-25 over 8,797 workflow files from 1,042 public repositories.
 | Repositories with at least one finding | Over 5,000 stars | 100 to 1,000 stars | Both |
 |---|---:|---:|---:|
 | Repositories with workflows | 550 | 492 | 1,042 |
-| **Any error-level finding** | **19 (3.5%)** | **11 (2.2%)** | **30 (2.9%)** |
-| `VL101` pipe-discards-verdict | 2 | 1 | 3 |
-| `VL102` and-list-discards-verdict | 3 | 1 | 4 |
-| `VL103` status-overwritten | 0 | 1 | 1 |
+| **Any error-level finding** | **7 (1.3%)** | **3 (0.6%)** | **10 (1%)** |
+| `VL101` pipe-discards-verdict (error, or warning for a lost build) | 2 | 1 | 3 |
+| `VL102` and-list-discards-verdict (error, or warning for a lost build) | 3 | 1 | 4 |
+| `VL103` status-overwritten (error, or warning for a lost build) | 0 | 1 | 1 |
 | `VL104` fallback-discards-verdict (warning) | 14 | 4 | 18 |
-| `VL105` native-status-overwritten | 14 | 8 | 22 |
+| `VL105` native-status-overwritten (error, or warning for a lost build) | 14 | 8 | 22 |
 | `VL106` tolerated-verdict-unread (warning) | 14 | 5 | 19 |
 | `VL201` conclusion-check-is-constant | 0 | 0 | 0 |
 | `VL202` gate-skipped-on-failure (warning) | 4 | 1 | 5 |
 | `VL203` gate-cannot-fail | 0 | 0 | 0 |
 | `VL204` gate-omits-need | 0 | 1 | 1 |
+| `VL206` gate-misses-abandoned (warning) | 11 | 6 | 17 |
 
 - **Merge gates.** 290 of these repositories publish required checks that match a job in their pull request workflows. In 27 of them (9.3%), at least one upstream job can fail while every required check stays green or skipped (`VL205`).
 - **Real runs.** Among pull request runs in which only a `VL205` job failed, 21 runs in 4 repositories showed the state of the required checks. None had a red or missing required check. This is a small check, not proof.
-- **Precision.** After the rules were final, they were run on 564 repositories they had never seen. All 86 error-level findings were reviewed one by one: **78 were correct (90.7%)**, and 45 (52.3%) looked worth fixing. Most of the wrong ones were steps that would go red anyway, because a later command needed what the failed one should have produced. On 376 earlier repositories, whose findings had led to fixes, the same build gets 36 of 39 (92.3%). The very first run had 166 of 208 (79.8%). The reviewer was the AI assistant that helped build the tool, not the maintainers of the repositories.
-- **Fixes.** All 275 error-level findings in these repositories come with a proposed change. After applying every one, 144 of the 144 affected files scan without errors. Some merge-gate fixes add a job, which then has to be made a required check in the repository settings.
+- **Fixes.** All 228 error-level findings in these repositories come with a proposed change. After applying every one, 116 of the 116 affected files scan without errors. Some merge-gate fixes add a job, which then has to be made a required check in the repository settings.
 - **Shell parser.** Compared with shfmt 3.15.0 on 7,838 public workflow scripts, it finds the same commands in 7,836. Both reject the other 2: they are PowerShell scripts in jobs whose runner is only known at run time, where a Linux shell is assumed. The report lists such scripts as not parsed.
 - **Why not grep.** Searching for test commands piped into `tee`, `tail` and similar finds 146 places. 4 of them lose the exit status.
-- **Other linters.** On the lines behind 62 error-level findings, actionlint 1.7.12 (with shellcheck 0.12.0) reported something on 0, and zizmor 1.33.1 on 6. Their rule names are in `results/comparison.json`.
-- **Speed.** 3.1 ms for a typical file and 416.7 ms for a 1 MB file (median, Apple M2, Node v22.20.0, 2026-12-25). A CLI run including start-up takes 46.4 ms.
+- **Other linters.** On the lines behind 19 error-level findings, actionlint 1.7.12 (with shellcheck 0.12.0) reported something on 0, and zizmor 1.33.1 on 1. Their rule names are in `results/comparison.json`.
+- **Speed.** 3.8 ms for a typical file and 477.6 ms for a 1 MB file (median, Apple M2, Node v22.20.0, 2026-12-25). A CLI run including start-up takes 48.3 ms.
+
+### Is a finding worth acting on?
+
+The first version reported every lost exit status as an error. A review in 564 repositories showed that this was right about the exit status and wrong about the priority. Most findings nobody would fix were builds, where a later command fails anyway because the output is missing. These are now warnings. An error means a lost test, lint, type-check or scan result, a broken merge gate, or a build that nothing later in the job uses.
+
+| Findings reviewed one by one | Correct | Worth fixing |
+|---|---:|---:|
+| Errors before the split, 564 repositories | 78 of 86 (90.7%) | 45 of 86 (52.3%) |
+| Errors after it, same repositories | 39 of 40 (97.5%) | 37 of 40 (92.5%) |
+| Errors and warnings after it, same repositories | 76 of 84 (90.5%) | 45 of 84 (53.6%) |
+| **Errors in 549 new repositories** | 47 of 53 (88.7%) | 40 of 53 (75.5%) |
+| Same new repositories, had there been no split | 57 of 84 (67.9%) | 41 of 84 (48.8%) |
+
+- **The bold row is the number to expect.** The split was designed on the 564 repositories, so the result there is too good. The 549 were fetched after the rules had been committed, and no rule was changed because of them.
+- **Findings cluster.** Those 53 errors are in 25 repositories, 13 of them in a single one. In 19 of the 25, at least one was worth fixing.
+- **The cost.** 8 of the 45 findings worth fixing in the 564 repositories are now warnings, and 1 of 41 in the new ones. `--strict` still fails on them.
+- **Not included.** In these samples only errors and lost builds were reviewed, not the other warnings, many of which are deliberate.
+- **Earlier samples.** In 376 repositories whose findings had led to fixes, 25 of 28 errors are worth fixing. The very first run had 166 of 208 correct (79.8%).
+- **Who reviewed.** The AI assistant that helped build the tool, not the maintainers of the repositories. Every label is in `results/review.json`.
 <!-- results:end -->
 
 The sample comes from GitHub search in ten languages, by stars. It is not a random sample, and private repositories may differ. A finding shows that a failure *would* be hidden, not that one has been. Method and scripts are in [`study/`](study/).
@@ -100,21 +119,24 @@ Exit codes: `0` no errors, `1` findings, `2` usage error or a file that could no
 
 ## Rules
 
-Accidental constructs are errors. Constructs people write on purpose are warnings and do not fail the build unless you pass `--strict`.
+An error means the result of a test, lint, type check or scan is lost, or a merge gate is broken. A lost *build* is an error only when nothing later in the job uses its output; otherwise it is a warning, because the later command usually fails and shows the problem. Constructs people write on purpose are warnings too. Warnings do not fail the run unless you pass `--strict`.
 
 | Rule | Level | Reports |
 |---|---|---|
-| `VL101` | error | A pipe into `tee`, `tail` or similar without `pipefail` |
-| `VL102` | error | `test && something` with more lines after it: `-e` ignores the failure |
-| `VL103` | error | The status is replaced before anything reads it, for example `export X=$(test)` or a shell without `-e` |
+| `VL101` | error¹ | A pipe into `tee`, `tail` or similar without `pipefail` |
+| `VL102` | error¹ | `test && something` with more lines after it: `-e` ignores the failure |
+| `VL103` | error¹ | The status is replaced before anything reads it, for example `export X=$(test)` or a shell without `-e` |
 | `VL104` | warning | <code>&#124;&#124; true</code> or `set +e`, with the status never read |
-| `VL105` | error | PowerShell: a later native command replaces the exit code |
+| `VL105` | error¹ | PowerShell: a later native command replaces the exit code |
 | `VL106` | warning | `continue-on-error: true` and nothing reads `outcome` |
 | `VL201` | error | `steps.x.conclusion == 'failure'` on a step with `continue-on-error`, which is never true |
 | `VL202` | warning | A gate job without `if: always()`: it is skipped when a needed job fails, and GitHub accepts skipped checks |
 | `VL203` | error | A gate job that always runs and cannot fail |
 | `VL204` | error | A gate job that checks some of the jobs it needs and forgets others |
 | `VL205` | error | With `--required`: a job that can fail while every required check stays green or skipped |
+| `VL206` | warning | A gate that tests for `failure` and `cancelled` but not for `abandoned`, the result of a job that never got a runner |
+
+¹ A warning for a lost build that something later in the job uses.
 
 To accept a finding, say why. A comment without a reason has no effect:
 
@@ -129,10 +151,11 @@ Exact triggers and exclusions are in [SPEC.md](SPEC.md).
 
 - Scripts, Makefiles and package scripts that a workflow calls are not opened. Neither are third-party actions, or commands passed as text to another shell (`docker exec sh -c '…'`, `ssh host <<EOF`).
 - `cmd` and Python steps are not analysed. Nor are scripts the parser does not fully understand. Every report counts them.
-- A finding means that this command failing *on its own* leaves the step green. If a later command depends on it, that one may still fail and turn the step red. This is the most common kind of wrong finding, for example `dotnet build` followed by `dotnet publish --no-build`.
+- A finding means that this command failing *on its own* leaves the step green. If a later command depends on it, that one may still fail and turn the step red. This is the most common kind of wrong finding.
 - Only known tools count as verdicts. A custom `./check.sh | tee log` is not reported.
 - With `--required`, a gate that tests an *output* or downloads an artifact of the failed job is assumed to work, so some holes are missed.
-- GitHub passes the undocumented result `abandoned` to `needs` when a job never got a runner, although the page shows it as cancelled. We saw this in our own CI. The gate steps our fixes add test for it, but an existing gate that tests only for `failure` and `cancelled` is not reported.
+- `VL206` rests on what we saw in our own CI: GitHub passed the undocumented result `abandoned` to `needs` for a job that never got a runner, although the page showed it as cancelled.
+- Publishing and deployment commands (`npm publish`, `terraform apply`) are not treated as verdicts, so losing their status is not reported.
 - The workflow file does not say which checks are required. Without `--required`, gate jobs are judged by their shape.
 - A clean report does not mean your CI is correct. It means none of these patterns were found in what was inspected.
 
@@ -143,7 +166,7 @@ Exact triggers and exclusions are in [SPEC.md](SPEC.md).
 | The rules do what the specification says | `tests/parity/spec.json`: expected results written from the specification, before the code they test |
 | Exit statuses are predicted correctly | Generated scripts run in real bash, sh and PowerShell: `results/oracles.json` |
 | Shell scripts are parsed correctly | Same commands as shfmt's AST on public workflow scripts, counted above: `results/oracles.json` |
-| SARIF is valid | Checked against the OASIS 2.1.0 schema |
+| SARIF is valid | Checked against the OASIS 2.1.0 schema in the tests, and in CI on the file the action writes |
 | Proposed fixes work | Each fix is applied and the file is scanned again: no error is left. The scripts among them also run in a real bash with a failing stub: green before, red after |
 | The numbers above are real | Generated from `results/`, and re-derived by `study/verify_results.py`, which shares no code with the tool |
 
@@ -153,5 +176,7 @@ python3 study/verify_results.py
 ```
 
 Try it in the browser: <https://macvxace.github.io/verdictlint/>. The page analyses your workflow locally, and its content security policy blocks network requests.
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 MIT licensed.

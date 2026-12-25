@@ -1,6 +1,8 @@
 // Opens the built page in headless Chromium: no console errors, no requests beyond its own files, no overflow, working demo.
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync } from "node:fs";
+import Ajv from "ajv-draft-04";
+import addFormats from "ajv-formats";
 import { chromium } from "playwright";
 const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml" };
 const server = createServer((req, res) => {
@@ -12,9 +14,12 @@ await new Promise((r) => server.once("listening", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const problems = [];
 const check = (ok, what) => { if (!ok) problems.push(what); };
+const ajv = new Ajv.default({ strict: false });
+addFormats.default(ajv);
+const validSarif = ajv.compile(JSON.parse(readFileSync("tests/schemas/sarif-schema-2.1.0.json", "utf8")));
 const browser = await chromium.launch();
 let checks = 0;
-for (const [width, height, scheme] of [[1280, 800, "light"], [1280, 800, "dark"], [768, 1024, "light"], [360, 740, "light"]]) {
+for (const [width, height, scheme] of [[1440, 900, "light"], [1440, 900, "dark"], [768, 1024, "light"], [390, 844, "light"], [320, 640, "light"]]) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
   const requests = [];
   page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`${width}: console ${m.text()}`); });
@@ -32,7 +37,7 @@ for (const [width, height, scheme] of [[1280, 800, "light"], [1280, 800, "dark"]
     check(!wide.page && wide.items.length === 0, `${width}: overflow in ${what}: ${wide.items.join(" ; ")}`);
   };
   const names = await page.locator("#examples button").allTextContents();
-  check(names.length === 5, `${width}: ${names.length} examples`);
+  check(names.length === 6, `${width}: ${names.length} examples`);
   for (const name of names) {
     await page.locator("#examples button", { hasText: name }).click();
     check((await page.locator("#status").textContent()) !== "", `${width}: no status for ${name}`);
@@ -42,17 +47,21 @@ for (const [width, height, scheme] of [[1280, 800, "light"], [1280, 800, "dark"]
   await page.locator("#examples button").first().click();
   check((await page.locator("#backdrop .hit, #backdrop .active").count()) === 1, `${width}: offending line not highlighted`);
   check((await page.locator("#findings .trace li").count()) >= 2, `${width}: no trace`);
-  if (width === 1280 && scheme === "light") {
-    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#sarif").click()]);
-    const sarif = JSON.parse(readFileSync(await download.path(), "utf8"));
-    check(sarif.version === "2.1.0" && sarif.runs[0].results.length === 1, "SARIF download");
+  if (width === 1440 && scheme === "light") {
     await page.getByRole("button", { name: "Apply fix" }).click();
     check((await page.locator("#status").textContent()) === "No findings", "applying the fix did not clear the finding");
     // Every other example with findings can also be cleared with its own fixes.
     for (const name of names) {
       await page.locator("#examples button", { hasText: name }).click();
+      const found = await page.locator("#findings > li:not(.empty)").count();
+      check((found === 0) === (name === "Clean"), `${name}: ${found} findings`);
+      check((await page.locator("#findings .diff").count()) === found, `${name}: a finding without a fix`);
+      check(found === 0 || (await page.locator("#backdrop .hit").count()) > 0, `${name}: no line highlighted`);
+      const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#sarif").click()]);
+      const sarif = JSON.parse(readFileSync(await download.path(), "utf8"));
+      check(validSarif(sarif) && sarif.runs[0].results.length === found, `${name}: SARIF download: ${JSON.stringify(validSarif.errors)}`);
       for (let i = 0; i < 10 && (await page.getByRole("button", { name: "Apply fix" }).count()) > 0; i++) await page.getByRole("button", { name: "Apply fix" }).first().click();
-      check((await page.locator("#findings .level.error").count()) === 0, `${name}: errors left after applying the fixes`);
+      check((await page.locator("#status").textContent()) === "No findings", `${name}: findings left after applying the fixes`);
     }
     await page.locator("#examples button").first().click();
     check((await page.locator(".diff ins").allTextContents()).every((l) => !l.startsWith("+")), "copied lines would contain diff signs");
@@ -70,5 +79,5 @@ for (const [width, height, scheme] of [[1280, 800, "light"], [1280, 800, "dark"]
 }
 await browser.close();
 server.close();
-console.log(problems.length ? problems.join("\n") : `OK: 4 viewports, ${checks} example runs, 0 console errors, 0 overflows, 0 requests after load`);
+console.log(problems.length ? problems.join("\n") : `OK: 5 viewports, ${checks} example runs, 0 console errors, 0 overflows, 0 requests after load`);
 process.exit(problems.length ? 1 : 0);

@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "description": "Finds CI checks that stay green when the command they run fails.",
   "license": "MIT",
+  "repository": "github:MACVXACE/verdictlint",
+  "homepage": "https://macvxace.github.io/verdictlint/",
   "type": "module",
   "bin": {
     "verdictlint": "dist/cli.js"
@@ -12,6 +14,7 @@
     "dist",
     "action.yml",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

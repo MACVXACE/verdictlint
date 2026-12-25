@@ -67,7 +67,7 @@ function item(f: Finding, i: number): HTMLElement {
     copy.addEventListener("click", () => {
       void navigator.clipboard.writeText(fix.changes.map((c) => c.add.join("\n")).join("\n")).then(() => { copy.textContent = "Copied"; }, () => { copy.textContent = "Select the lines to copy them"; });
     });
-    li.append(diff(fix), el("p", { class: "actions" }, apply, copy));
+    li.append(diff(fix), el("p", { class: "actions" }, apply, copy), el("p", { class: "note" }, "Checked: the changed file was scanned again, this finding is gone and there is no new one."));
   }
   return li;
 }
@@ -81,6 +81,7 @@ function update(): void {
   report = analyze([{ path: "workflow.yml", text }], checks.length > 0 ? { required: checks } : {});
   const { findings, errors, coverage: c } = report;
   const list = $("findings");
+  const count = (severity: string) => findings.filter((f) => f.severity === severity).length;
   if (text.trim() === "") {
     $("status").textContent = "Nothing to check";
     list.replaceChildren(el("li", { class: "empty" }, "Paste a workflow, open a file or pick an example."));
@@ -88,7 +89,7 @@ function update(): void {
     $("status").textContent = "Not checked";
     list.replaceChildren(el("li", { class: "empty" }, `${errors[0].line === null ? "" : `Line ${errors[0].line}: `}${errors[0].message.replace(/`/g, "")}`));
   } else {
-    $("status").textContent = findings.length === 0 ? "No findings" : plural(findings.length, "finding");
+    $("status").textContent = findings.length === 0 ? "No findings" : [plural(count("error"), "error"), plural(count("warning"), "warning")].filter((s) => !s.startsWith("0 ")).join(", ");
     list.replaceChildren(...(findings.length > 0 ? findings.map(item) : [el("li", { class: "empty" }, c.verdictCommands === 0
       ? "No test, lint or build command was recognised in this file, so there was nothing to decide."
       : "Every recognised command that was decided fails its step when it fails.")]));
@@ -137,6 +138,8 @@ const row = (tag: string, cells: Child[]) => el("tr", {}, ...cells.map((c, i) =>
 const table = (caption: string, head: string[], rows: Child[][]) => el("div", { class: "scroll" }, el("table", {}, el("caption", {}, caption), el("thead", {}, row("th", head)), el("tbody", {}, ...rows.map((r) => row("td", r)))));
 const strata = [census.popular, census.mid, census.all];
 const heads = ["Over 5,000 stars", "100 to 1,000 stars", "Both"];
+const r = census.review;
+const share = (n: number, t: { reviewed: number }) => `${n} of ${t.reviewed} (${(Math.round((1000 * n) / t.reviewed) / 10).toString()}%)`;
 type RuleId = keyof typeof census.all.rules;
 
 $("census-body").append(
@@ -149,7 +152,13 @@ $("census-body").append(
   el("h3", {}, "Required checks that cannot block"),
   el("p", {}, `${num(census.all.gates.withMatchedJobs)} of these repositories publish required checks that match a job in their pull request workflows. In ${num(census.all.gates.withHole)} of them (${census.all.gates.withHolePct}%), at least one upstream job can fail while every required check stays green or skipped.`),
   el("h3", {}, "Is it right?"),
-  el("p", {}, `After the rules were final, they were run on ${census.review.unseenRepositories} repositories they had never seen. All ${census.review.unseen.reviewed} error-level findings were reviewed one by one: ${census.review.unseen.correct} were correct (${census.review.unseen.precisionPct}%), and ${census.review.unseen.worthFixing} (${census.review.unseen.worthFixingPct}%) looked worth fixing. Most of the wrong ones were steps that would go red anyway, because a later command needed what the failed one should have produced. On ${census.review.freshRepositories} earlier repositories, whose findings had led to fixes, the same build gets ${census.review.fresh.correct} of ${census.review.fresh.reviewed} (${census.review.fresh.precisionPct}%). A text search for piped test commands would have reported ${num(census.all.piped.total)} places, of which ${num(census.all.piped.masked)} really lose the exit status.`),
+  el("p", {}, `An error should be worth fixing. The first version reported every lost exit status as an error, and only ${share(r.unseen.before.worthFixing, r.unseen.before)} were worth it. Most of the others were builds, where a later command fails anyway. Those are now warnings.`),
+  table("Findings reviewed one by one", ["", "Correct", "Worth fixing"], [
+    [`Errors before the split, ${num(r.unseenRepositories)} repositories`, r.unseen.before] as const,
+    [`Errors after it, same repositories`, r.unseen.errors] as const,
+    [`Errors in ${num(r.holdoutRepositories)} new repositories`, r.holdout.errors] as const,
+  ].map(([label, t]) => [label, share(t.correct, t), share(t.worthFixing, t)])),
+  el("p", {}, `Expect the last row. The split was designed on the first sample, so the result there is too good. The new repositories were fetched after the rules had been committed. A text search for piped test commands would have reported ${num(census.all.piped.total)} places in the main sample, of which ${num(census.all.piped.masked)} really lose the exit status.`),
   el("h3", {}, "How it was done, and what it does not show"),
   el("ul", {}, ...[
     "The sample is taken from GitHub search in ten languages, by stars. It is not a random sample of all repositories, and private repositories may differ.",

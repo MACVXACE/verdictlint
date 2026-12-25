@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
@@ -50,9 +50,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./
+        id: lint
         with:
           strict: "true"
           required-checks: ci-ok
+      - run: npm ci --ignore-scripts
+      - name: The CLI agrees with the action, and both write valid SARIF
+        run: |
+          node dist/cli.js --strict --required ci-ok
+          printf 'on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test | tee log\n' > "$RUNNER_TEMP/masked.yml"
+          code=0
+          node dist/cli.js --sarif --output "$RUNNER_TEMP/masked.sarif" "$RUNNER_TEMP/masked.yml" || code=$?
+          [ "$code" = 1 ]
+          node scripts/check-sarif.mjs "$ACTION_REPORT" 0
+          node scripts/check-sarif.mjs "$RUNNER_TEMP/masked.sarif" 1
+        env:
+          ACTION_REPORT: ${{ steps.lint.outputs.sarif-file }}
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: ${{ !cancelled() && github.event_name == 'push' }}
         with:

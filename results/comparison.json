@@ -1,6 +1,6 @@
 {
- "findings": 62,
- "files": 34,
+ "findings": 19,
+ "files": 10,
  "rules": [
   "VL101",
   "VL102",
@@ -20,9 +20,9 @@
   "version": "1.33.1",
   "persona": "auditor",
   "offline": true,
-  "onSameLine": 6,
+  "onSameLine": 1,
   "rulesOnSameLine": {
-   "template-injection": 6
+   "template-injection": 1
   }
  }
 }

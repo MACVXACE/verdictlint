@@ -4,42 +4,42 @@
   "os": "Darwin 27.3.0",
   "node": "v22.20.0",
   "date": "2026-12-25",
-  "bundle_bytes": 318690,
+  "bundle_bytes": 323281,
   "runtime_dependencies": 1,
   "cli_typical_file": {
     "runs": 15,
-    "median_ms": 46.4
+    "median_ms": 48.3
   },
   "engine": {
     "typical": {
       "bytes": 4527,
       "runs": 30,
-      "median_ms": 3.1,
-      "max_ms": 6.4
+      "median_ms": 3.8,
+      "max_ms": 6.8
     },
     "large": {
       "bytes": 292960,
       "runs": 30,
-      "median_ms": 111,
-      "max_ms": 117.8
+      "median_ms": 123.4,
+      "max_ms": 134.3
     },
     "one 1 MB file": {
       "bytes": 1098699,
       "runs": 5,
-      "median_ms": 416.7,
-      "max_ms": 431.4
+      "median_ms": 477.6,
+      "max_ms": 487.8
     },
     "adversarial: 400 branches after a masked command": {
       "bytes": 12873,
       "runs": 5,
-      "median_ms": 11.1,
-      "max_ms": 12.4
+      "median_ms": 12,
+      "max_ms": 12.5
     },
     "adversarial: 3000 test commands in one script": {
       "bytes": 81046,
       "runs": 5,
-      "median_ms": 329.3,
-      "max_ms": 333.9
+      "median_ms": 341.7,
+      "max_ms": 351.1
     }
   }
 }
