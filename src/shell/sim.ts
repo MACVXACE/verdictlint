@@ -63,6 +63,8 @@ interface Run {
   pipestatusHasTarget: boolean;
   /** Files and variables the target's output went to. */
   logs: Set<string>;
+  /** Variables set only when the target succeeds. */
+  flags: Set<string>;
 }
 
 function visit(c: Command, f: (x: Command) => void): void {
@@ -85,6 +87,7 @@ class Simulator {
   private funcs = new Map<string, Command>();
   private calls = 0;
   private steps = 0;
+  private loops = 0;
   private decisions: number[] = [];
   private cursor = 0;
   private widths: number[] = [];
@@ -98,7 +101,7 @@ class Simulator {
   }
 
   private fresh(): Run {
-    return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: new Set() };
+    return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: new Set(), flags: new Set() };
   }
 
   /** Runs every branch combination, depth first, up to MAX_PATHS. */
@@ -108,6 +111,7 @@ class Simulator {
       this.cursor = 0;
       this.widths = [];
       this.calls = 0;
+      this.loops = 0;
       this.funcs = new Map();
       this.run = this.fresh();
       const st: State = { errexit: this.mode.errexit, pipefail: this.mode.pipefail, optedOut: false, trap: false };
@@ -223,7 +227,10 @@ class Simulator {
       this.run.detail = "the `||` fallback succeeds";
     }
     item.rest.forEach(({ op, pipeline }, i) => {
-      if ((op === "&&") !== (status.code === 0)) return;
+      if ((op === "&&") !== (status.code === 0)) {
+        if (op === "&&" && status.fromTarget) this.skipped(pipeline);
+        return;
+      }
       if (op === "||" && status.fromTarget) {
         const verdict = this.fallback(pipeline);
         if (verdict === "handled") { this.run.handled = true; status = OK; return; }
@@ -247,6 +254,17 @@ class Simulator {
       if (i < last && status.code === 1) status = { ...status, exempt: true };
     });
     return status;
+  }
+
+  /** What `V && x` does not do when V fails can still tell the script about it. */
+  private skipped(p: Pipeline): void {
+    for (const c of p.commands) visit(c, (x) => {
+      if (x.type !== "simple") return;
+      // `V && exit 0` and `V && continue` read as `if V; then …`. In a loop, `break` and `exit` are retries, which may run out.
+      const name = x.words[0]?.lit ?? "";
+      if (name === "continue" || (this.loops === 0 && (name === "exit" || name === "return"))) this.run.handled = true;
+      for (const a of x.assigns) this.run.flags.add(/^\w+/.exec(a.raw)?.[0] ?? "");
+    });
   }
 
   private benign(p: Pipeline): boolean {
@@ -323,6 +341,7 @@ class Simulator {
       });
       const text = raws.join(" ");
       if (/PIPESTATUS/.test(text) && this.run.pipestatusHasTarget) this.run.handled = true;
+      if (!displayOnly && [...this.run.flags].some((f) => new RegExp(`\\$\\{?${f}\\b`).test(text))) this.run.handled = true;
       if (!displayOnly && [...this.run.logs].some((l) => text.includes(l))) this.run.handled = true;
     }
   }
@@ -364,7 +383,8 @@ class Simulator {
       case "while":
       case "for":
         if (this.holdsTarget(c.cond)) return this.tested(c.cond, st);
-        return this.branches(c, [c.body], true, st, ignore);
+        this.loops++;
+        try { return this.branches(c, [c.body], true, st, ignore); } finally { this.loops--; }
     }
   }
 

@@ -100,6 +100,15 @@ test("in a real shell, the broken scripts exit 0 and the fixed ones do not", () 
   } finally { rmSync(dir, { recursive: true }); }
 });
 
+test("a fixed retry loop still retries", () => {
+  const text = cases.find((c) => c.id === "retry-loop-then-more")?.workflow.join("\n") ?? "";
+  const fix = scan(text).findings[0]?.fix;
+  const fixed = readWorkflow(new Source(fix ? applyFix(text, fix) : ""));
+  const script = typeof fixed === "string" ? "" : String(fixed.jobs[0]?.steps[0]?.run?.value);
+  const run = (passesOn: number) => spawnSync("bash", ["-e", "-c", `n=0; sleep() { :; }; npm() { n=$((n+1)); [ "$n" -ge ${passesOn} ]; }\n${script}`]).status;
+  expect([run(1), run(3), run(4)]).toEqual([0, 0, 1]);
+});
+
 test("fixes for damaged workflows also clear their finding", () => {
   let tried = 0;
   for (let seed = 0; seed < 800; seed++) {

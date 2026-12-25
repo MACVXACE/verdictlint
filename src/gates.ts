@@ -117,7 +117,7 @@ function topological(jobs: Job[]): Job[] | null {
   return order.length === jobs.length ? order : null;
 }
 
-export function gateFindings(src: Source, wf: Workflow, required: string[] | null): { findings: GateFinding[]; matched: Set<string>; skipped: string | null } {
+export function gateFindings(src: Source, wf: Workflow, required: string[] | null, path: string): { findings: GateFinding[]; matched: Set<string>; skipped: string | null } {
   const matched = new Set<string>();
   if (wf.kind !== "workflow") return { findings: [], matched, skipped: null };
   const byId = new Map(wf.jobs.map((j) => [j.id, j]));
@@ -198,7 +198,7 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
         const above = ancestors(j, byId);
         fixes.push(...strengthen(src, j, holes.filter((h) => above.has(h) && !j.needs.includes(h)), null));
       }
-      fixes.push(...aggregator(src, wf.jobs, holes));
+      fixes.push(...aggregator(src, wf.jobs, holes, path));
     }
   }
   return { findings: out, matched, skipped: null };

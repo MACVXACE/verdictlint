@@ -3057,6 +3057,126 @@
      "at": "npm test"
     }
    ]
+  },
+  {
+   "id": "success-flag-tested",
+   "why": "the script records success and tests it",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          ok=0",
+    "          for i in 1 2 3; do npm test && { ok=1; break; }; sleep 5; done",
+    "          [ \"$ok\" = 1 ]",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "success-flag-printed",
+   "why": "printing the flag is not testing it",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          ok=0",
+    "          npm test && ok=1",
+    "          echo \"passed: $ok\"",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL102",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "exit-on-success-then-fallback",
+   "why": "the same as if npm test; then exit 0; fi",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm test && exit 0",
+    "          echo falling back",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "continue-on-success",
+   "why": "the lines after it handle the failure",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          for d in a b; do",
+    "            npm test && continue",
+    "            echo \"$d failed\"",
+    "          done",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "retry-loop-exit-green",
+   "why": "after the last attempt the loop ends green",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          for i in 1 2 3; do",
+    "            npm test && exit 0",
+    "            sleep 5",
+    "          done",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL102",
+     "at": "npm test"
+    }
+   ]
+  },
+  {
+   "id": "retry-loop-then-more",
+   "why": "the loop is followed by more commands",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          for i in 1 2 3; do",
+    "            npm test && break",
+    "            sleep 5",
+    "          done",
+    "          echo next",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL102",
+     "at": "npm test"
+    }
+   ]
   }
  ]
 }

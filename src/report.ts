@@ -7,7 +7,7 @@ import type { Report } from "./types.ts";
 const FIXED = new Set([
   "-e", "&&", "||", "set +e", "$?", "$LASTEXITCODE", "exit 0", "outcome", "conclusion", "success", "continue-on-error", "continue-on-error: true",
   "outcome: failure", "conclusion: success", "if:", "bash -e", "sh -e", "shell: bash", "shell: sh", "shell: pwsh", "shell: powershell", "-e -o pipefail",
-  "head", "verdict-gate", "tee", "cat", "tail", "sed", "pwsh", "-o pipefail",
+  "head", "tee", "cat", "tail", "sed", "pwsh", "-o pipefail",
 ]);
 
 /** FNV-1a, 64 bit. Used for stable ids, not for security. */

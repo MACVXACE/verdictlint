@@ -118,7 +118,7 @@ def main():
         list(pool.map(stratum, jobs))
     out = RAW / "required.json"
     done = json.loads(out.read_text()) if out.exists() else {}
-    repos = {r["nameWithOwner"]: r for f in sorted(RAW.glob("*-*.json")) for r in json.loads(f.read_text()) if r.get("object")}
+    repos = {r["nameWithOwner"]: r for f in sorted(RAW.glob("*-*.json")) for r in json.loads(f.read_text()) if isinstance(r, dict) and r.get("object")}
     todo = [r for n, r in repos.items() if n not in done]
     with cf.ThreadPoolExecutor(8) as pool:
         for i, (name, checks) in enumerate(pool.map(required, todo)):

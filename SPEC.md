@@ -101,7 +101,7 @@ Invocations with `--version`, `-version`, `-V`, `--help` or `-h` as an argument 
 For a verdict command *V*, simulate the script with V returning non-zero, every other command returning zero, and every condition not involving V taking both branches. V is:
 
 - **reachesStep** if some path exits non-zero;
-- **handled** if the script reads V's status or tests V on purpose: `$?`, `PIPESTATUS`, `V || rc=$?`, `V || FLAG=1`, `if V`, `while V`, `wait $pid`, an `ERR`/`EXIT` trap, or a later statement that reads the log V was piped into;
+- **handled** if the script reads V's status or tests V on purpose: `$?`, `PIPESTATUS`, `V || rc=$?`, `V || FLAG=1`, `V && FLAG=1` if FLAG is tested later, `V && exit` outside a loop, `V && continue`, `if V`, `while V`, `wait $pid`, an `ERR`/`EXIT` trap, or a later statement that reads the log V was piped into;
 - **undecided** if an unmodelled construct is involved (unknown sink, unknown `||` fallback, process substitution, an unrelated later `exit`, path limit);
 - **masked** otherwise. Only masked commands produce findings.
 
@@ -157,12 +157,12 @@ Every error-level rule and `VL202` propose a fix. `VL104` and `VL106` do not: `|
 | Rule | Candidates, in order |
 |---|---|
 | `VL101` | `shell: bash` on the step, or `set -o pipefail` at the start of the script if the step has a custom shell |
-| `VL102` | The command on its own line; `{ V \|\| exit 1; }` |
+| `VL102` | In a retry loop (`V && break`), a success flag tested after the loop; otherwise the command on its own line; `{ V \|\| exit 1; }` |
 | `VL103` | `V \|\| exit 1`; `pid=$!` and `wait "$pid"`; the substitution moved into its own assignment |
 | `VL105` | `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` after the command; `shell: bash` if the step also runs on Linux or macOS |
 | `VL201` | `outcome` in place of `conclusion` |
 | `VL202`, `VL203`, `VL204` | `if: always()` and a first step that fails when a needed job failed or was cancelled |
-| `VL205` | The same in the required job, if that job does no work of its own; otherwise a new job `verdict-gate`, which then has to be made a required check |
+| `VL205` | The same in the required job, if that job does no work of its own; otherwise a new job `verdict-gate-<workflow file>`, which then has to be made a required check |
 
 A candidate is shown only if the patched file, scanned again, no longer has the finding, has no new one, and has no more undecided or unparsed scripts than before. If none qualifies, the finding is reported without a fix. A skipped job is not treated as failed by the added step, because jobs are often skipped on purpose; `needs` is extended so that every job with a hole is tested directly.
 

@@ -7145,6 +7145,7 @@ var Source = class {
   text;
   doc;
   lines = new LineCounter();
+  maps = /* @__PURE__ */ new Map();
   position(offset) {
     const p = this.lines.linePos(Math.max(0, Math.min(offset, this.text.length)));
     return { line: Math.max(1, p.line), column: Math.max(1, p.col) };
@@ -7196,6 +7197,11 @@ var Source = class {
    * Exact for literal blocks and for flow scalars without escapes; otherwise null, and callers use the node start.
    */
   offsetMap(node) {
+    let map2 = this.maps.get(node);
+    if (map2 === void 0) this.maps.set(node, map2 = this.computeMap(node));
+    return map2;
+  }
+  computeMap(node) {
     const range = node.range;
     if (!range || typeof node.value !== "string") return null;
     const [start, end] = range;
@@ -7347,8 +7353,28 @@ function posixFixes(src, step, run, shell, rule2, ast, target) {
   }
   const exit = "Stop the script when the command fails.";
   if (rule2 === "VL102") {
-    const split = itemsAround(ast, target).flatMap((i) => {
-      const n = pipelines(i).findIndex((p) => p.start <= target.start && target.end <= p.end);
+    const around = itemsAround(ast, target).map((i) => ({ i, n: pipelines(i).findIndex((p) => p.start <= target.start && target.end <= p.end) }));
+    const jump = around.map(({ i, n }) => i.rest[n]?.pipeline).find((p) => p?.commands.some((c) => c.type === "simple" && /^(break|exit|return)$/.test(c.words[0]?.lit ?? "")));
+    if (jump) {
+      const loops = [];
+      walk(ast, (c) => {
+        if ((c.type === "for" || c.type === "while") && c.start <= target.start && target.end <= c.end) loops.push(c);
+      });
+      const loop = loops[loops.length - 1];
+      const own = loop && itemOf(ast, loop);
+      if (!loop || own?.first.commands.length !== 1 || own.rest.length > 0) return [];
+      const ok = unusedName(script, "verdict_ok");
+      const indent = lineIndent(script, loop.start);
+      return edit("Keep the retries, and fail when the last one has failed.", [
+        at(loop.start, `${ok}=0
+${indent}`),
+        at(jump.start, `{ ${ok}=1; `),
+        at(jump.end, "; }"),
+        at(loop.end, `
+${indent}[ "$${ok}" = 1 ] || exit 1`)
+      ]);
+    }
+    const split = around.flatMap(({ i, n }) => {
       const [before, next] = [pipelines(i)[n], i.rest[n]];
       if (!before || !next || i.rest.some((r) => r.op !== "&&")) return [];
       return edit("Put the command on its own line, so that `-e` stops the script when it fails.", [{ start: before.end, end: next.pipeline.start, text: `
@@ -7368,11 +7394,12 @@ ${lineIndent(script, i.start)}` }]);
     walk(ast, (c) => {
       if (c.type === "simple" && c.start > item.start && c.words.length === 1 && c.words[0]?.lit === "wait") wait ??= c.start;
     });
-    const rest = /^[ \t]*(\n|$)/.test(script.slice(amp)) ? "" : `
+    const gap = /^[ \t]*/.exec(script.slice(amp))?.[0].length ?? 0;
+    const rest = /^(\n|$)/.test(script.slice(amp + gap)) ? "" : `
 ${indent}`;
     out.push(...edit("Wait for this process by its id, which returns its exit status.", [
-      at(amp, `
-${indent}${pid}=$!${rest}`),
+      { start: amp, end: amp + gap, text: `
+${indent}${pid}=$!${rest}` },
       wait === null ? at(script.trimEnd().length, `
 wait "$${pid}"`) : at(wait, `wait "$${pid}"
 ${lineIndent(script, wait)}`)
@@ -7432,12 +7459,13 @@ ${indentOf(src, start)}`).join("") });
 ${indent}` });
   return [{ description: `Always run \`${job.id}\`, and fail it when ${only ? quoted(only) : "a job it needs"} fails or is cancelled.`, edits, requires: null }];
 }
-function aggregator(src, jobs, needs) {
+function aggregator(src, jobs, needs, path) {
   const last = jobs[jobs.length - 1]?.node.range?.[1];
   const firstKey = jobs[0]?.keyOffset;
   if (last === void 0 || firstKey === void 0) return [];
-  let name = "verdict-gate";
-  for (let i = 2; jobs.some((j) => j.id === name); i++) name = `verdict-gate-${i}`;
+  const base2 = `verdict-gate-${(path.split("/").pop() ?? "").replace(/\.ya?ml$/, "").replace(/[^\w-]/g, "-")}`;
+  let name = base2;
+  for (let i = 2; jobs.some((j) => j.id === name); i++) name = `${base2}-${i}`;
   const i1 = indentOf(src, firstKey);
   const i2 = `${i1}  `;
   const eol = src.text.indexOf("\n", src.text.slice(0, last).trimEnd().length);
@@ -7503,6 +7531,7 @@ var Simulator = class {
   funcs = /* @__PURE__ */ new Map();
   calls = 0;
   steps = 0;
+  loops = 0;
   decisions = [];
   cursor = 0;
   widths = [];
@@ -7510,7 +7539,7 @@ var Simulator = class {
   run = this.fresh();
   funcNames = /* @__PURE__ */ new Set();
   fresh() {
-    return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: /* @__PURE__ */ new Set() };
+    return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: /* @__PURE__ */ new Set(), flags: /* @__PURE__ */ new Set() };
   }
   /** Runs every branch combination, depth first, up to MAX_PATHS. */
   *paths() {
@@ -7519,6 +7548,7 @@ var Simulator = class {
       this.cursor = 0;
       this.widths = [];
       this.calls = 0;
+      this.loops = 0;
       this.funcs = /* @__PURE__ */ new Map();
       this.run = this.fresh();
       const st = { errexit: this.mode.errexit, pipefail: this.mode.pipefail, optedOut: false, trap: false };
@@ -7635,7 +7665,10 @@ var Simulator = class {
       this.run.detail = "the `||` fallback succeeds";
     }
     item.rest.forEach(({ op, pipeline }, i) => {
-      if (op === "&&" !== (status.code === 0)) return;
+      if (op === "&&" !== (status.code === 0)) {
+        if (op === "&&" && status.fromTarget) this.skipped(pipeline);
+        return;
+      }
       if (op === "||" && status.fromTarget) {
         const verdict = this.fallback(pipeline);
         if (verdict === "handled") {
@@ -7665,6 +7698,15 @@ var Simulator = class {
       if (i < last && status.code === 1) status = { ...status, exempt: true };
     });
     return status;
+  }
+  /** What `V && x` does not do when V fails can still tell the script about it. */
+  skipped(p) {
+    for (const c of p.commands) visit3(c, (x) => {
+      if (x.type !== "simple") return;
+      const name = x.words[0]?.lit ?? "";
+      if (name === "continue" || this.loops === 0 && (name === "exit" || name === "return")) this.run.handled = true;
+      for (const a of x.assigns) this.run.flags.add(/^\w+/.exec(a.raw)?.[0] ?? "");
+    });
   }
   benign(p) {
     return p.commands.every((c) => c.type === "simple" && c.words.length > 0 && BENIGN.has(c.words[0]?.lit ?? ""));
@@ -7756,6 +7798,7 @@ var Simulator = class {
       });
       const text = raws.join(" ");
       if (/PIPESTATUS/.test(text) && this.run.pipestatusHasTarget) this.run.handled = true;
+      if (!displayOnly && [...this.run.flags].some((f) => new RegExp(`\\$\\{?${f}\\b`).test(text))) this.run.handled = true;
       if (!displayOnly && [...this.run.logs].some((l) => text.includes(l))) this.run.handled = true;
     }
   }
@@ -7801,7 +7844,12 @@ var Simulator = class {
       case "while":
       case "for":
         if (this.holdsTarget(c.cond)) return this.tested(c.cond, st);
-        return this.branches(c, [c.body], true, st, ignore);
+        this.loops++;
+        try {
+          return this.branches(c, [c.body], true, st, ignore);
+        } finally {
+          this.loops--;
+        }
     }
   }
   tested(cond, st) {
@@ -8040,7 +8088,7 @@ function topological(jobs) {
   }
   return order.length === jobs.length ? order : null;
 }
-function gateFindings(src, wf, required) {
+function gateFindings(src, wf, required, path) {
   const matched = /* @__PURE__ */ new Set();
   if (wf.kind !== "workflow") return { findings: [], matched, skipped: null };
   const byId = new Map(wf.jobs.map((j) => [j.id, j]));
@@ -8135,7 +8183,7 @@ function gateFindings(src, wf, required) {
         const above = ancestors(j, byId);
         fixes.push(...strengthen(src, j, holes.filter((h) => above.has(h) && !j.needs.includes(h)), null));
       }
-      fixes.push(...aggregator(src, wf.jobs, holes));
+      fixes.push(...aggregator(src, wf.jobs, holes, path));
     }
   }
   return { findings: out, matched, skipped: null };
@@ -8564,7 +8612,7 @@ var VERSION = "0.1.0";
 // src/analyze.ts
 var MAX_FILE_BYTES = 2 * 1024 * 1024;
 var MAX_VERDICTS_PER_SCRIPT = 300;
-var MAX_RESCAN = 4 * 1024 * 1024;
+var MAX_RESCAN = 5e7;
 var CAUSE_RULE = { pipe: "VL101", "and-list": "VL102", overwritten: "VL103", fallback: "VL104" };
 var IGNORE = /#\s{0,8}verdictlint:\s{0,8}ignore\s{1,8}(VL\d{3}(?:\s?,\s?VL\d{3}){0,20})\s{1,8}--\s{1,8}\S/;
 var FileAnalysis = class {
@@ -8818,8 +8866,9 @@ function chooseFixes(file, before, candidates, required) {
     const key = JSON.stringify(c.edits);
     const known = rescans.get(key);
     if (known !== void 0) return known;
-    budget -= file.text.length;
-    const after = budget < 0 ? null : scan([{ path: file.path, text: applyFix(file.text, c) }], required && c.requires ? [...required, c.requires] : required, false);
+    const allowed = budget > 0;
+    budget -= file.text.length * (1 + before.coverage.verdictCommands);
+    const after = !allowed ? null : scan([{ path: file.path, text: applyFix(file.text, c) }], required && c.requires ? [...required, c.requires] : required, false);
     rescans.set(key, after);
     return after;
   };
@@ -8873,7 +8922,7 @@ function scan(files, required, propose) {
     }
     const analysis = new FileAnalysis(path, src, report);
     for (const job of workflow.jobs) analysis.job(job);
-    const gates = gateFindings(src, workflow, required);
+    const gates = gateFindings(src, workflow, required, path);
     for (const m of gates.matched) matched.add(m);
     if (gates.skipped) report.residual.push({ file: path, line: 1, reason: gates.skipped });
     for (const g of gates.findings) analysis.found.push({ ...g, start: g.job.keyOffset, end: g.job.keyOffset + g.job.id.length, step: null, command: null });
@@ -8938,7 +8987,6 @@ var FIXED = /* @__PURE__ */ new Set([
   "shell: powershell",
   "-e -o pipefail",
   "head",
-  "verdict-gate",
   "tee",
   "cat",
   "tail",
@@ -8994,7 +9042,7 @@ function toHuman(report) {
       out.push(remove.length === 0 ? `    insert ${line === 1 ? "before line 1" : `after line ${line - 1}`}:` : `    replace ${last > line ? `lines ${line}-${last}` : `line ${line}`} with:`, "", ...add, "");
     }
   }
-  if (out.length > 0) out.push("");
+  if (out.length > 0 && out[out.length - 1] !== "") out.push("");
   const c = report.coverage;
   const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
   const errors = report.findings.filter((f) => f.severity === "error").length;

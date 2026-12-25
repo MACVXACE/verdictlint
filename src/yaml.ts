@@ -8,6 +8,7 @@ export { isMap, isScalar, isSeq };
 export class Source {
   readonly doc: Document.Parsed;
   private readonly lines = new LineCounter();
+  private readonly maps = new Map<Scalar, ((offset: number) => number) | null>();
 
   constructor(readonly text: string) {
     this.doc = parseDocument(text, { lineCounter: this.lines, strict: true, uniqueKeys: true, logLevel: "silent" });
@@ -71,6 +72,12 @@ export class Source {
    * Exact for literal blocks and for flow scalars without escapes; otherwise null, and callers use the node start.
    */
   offsetMap(node: Scalar): ((offset: number) => number) | null {
+    let map = this.maps.get(node);
+    if (map === undefined) this.maps.set(node, map = this.computeMap(node));
+    return map;
+  }
+
+  private computeMap(node: Scalar): ((offset: number) => number) | null {
     const range = node.range;
     if (!range || typeof node.value !== "string") return null;
     const [start, end] = range;

@@ -3,7 +3,7 @@
 
 import { runsAfterFailure } from "./expr.ts";
 import type { Job, Shell, Step } from "./model.ts";
-import { walk, type AndOr, type Command, type List, type Simple, type Word } from "./shell/parse.ts";
+import { walk, type AndOr, type Command, type List, type Loop, type Simple, type Word } from "./shell/parse.ts";
 import type { Change, Edit } from "./types.ts";
 import { isScalar, isSeq, type Scalar, type Source } from "./yaml.ts";
 
@@ -111,8 +111,22 @@ export function posixFixes(src: Source, step: Step, run: Scalar, shell: Shell & 
 
   const exit = "Stop the script when the command fails.";
   if (rule === "VL102") {
-    const split = itemsAround(ast, target).flatMap((i) => {
-      const n = pipelines(i).findIndex((p) => p.start <= target.start && target.end <= p.end);
+    const around = itemsAround(ast, target).map((i) => ({ i, n: pipelines(i).findIndex((p) => p.start <= target.start && target.end <= p.end) }));
+    const jump = around.map(({ i, n }) => i.rest[n]?.pipeline).find((p) => p?.commands.some((c) => c.type === "simple" && /^(break|exit|return)$/.test(c.words[0]?.lit ?? "")));
+    if (jump) {
+      // A retry loop. Stopping at the first failure would remove the retries, so fail after the last one instead.
+      const loops: Loop[] = [];
+      walk(ast, (c) => { if ((c.type === "for" || c.type === "while") && c.start <= target.start && target.end <= c.end) loops.push(c); });
+      const loop = loops[loops.length - 1];
+      const own = loop && itemOf(ast, loop);
+      if (!loop || own?.first.commands.length !== 1 || own.rest.length > 0) return [];
+      const ok = unusedName(script, "verdict_ok");
+      const indent = lineIndent(script, loop.start);
+      return edit("Keep the retries, and fail when the last one has failed.", [
+        at(loop.start, `${ok}=0\n${indent}`), at(jump.start, `{ ${ok}=1; `), at(jump.end, "; }"), at(loop.end, `\n${indent}[ "$${ok}" = 1 ] || exit 1`),
+      ]);
+    }
+    const split = around.flatMap(({ i, n }) => {
       const [before, next] = [pipelines(i)[n], i.rest[n]];
       if (!before || !next || i.rest.some((r) => r.op !== "&&")) return [];
       return edit("Put the command on its own line, so that `-e` stops the script when it fails.", [{ start: before.end, end: next.pipeline.start, text: `\n${lineIndent(script, i.start)}` }]);
@@ -130,9 +144,10 @@ export function posixFixes(src: Source, step: Step, run: Scalar, shell: Shell & 
     const indent = lineIndent(script, item.start);
     let wait: number | null = null;
     walk(ast, (c) => { if (c.type === "simple" && c.start > item.start && c.words.length === 1 && c.words[0]?.lit === "wait") wait ??= c.start; });
-    const rest = /^[ \t]*(\n|$)/.test(script.slice(amp)) ? "" : `\n${indent}`;
+    const gap = /^[ \t]*/.exec(script.slice(amp))?.[0].length ?? 0;
+    const rest = /^(\n|$)/.test(script.slice(amp + gap)) ? "" : `\n${indent}`;
     out.push(...edit("Wait for this process by its id, which returns its exit status.", [
-      at(amp, `\n${indent}${pid}=$!${rest}`),
+      { start: amp, end: amp + gap, text: `\n${indent}${pid}=$!${rest}` },
       wait === null ? at(script.trimEnd().length, `\nwait "$${pid}"`) : at(wait, `wait "$${pid}"\n${lineIndent(script, wait)}`),
     ]));
   }
@@ -192,12 +207,14 @@ export function strengthen(src: Source, job: Job, extraNeeds: string[], only: st
 }
 
 /** A new job that fails when any of `needs` fails. It has to be made a required check. */
-export function aggregator(src: Source, jobs: Job[], needs: string[]): Candidate[] {
+export function aggregator(src: Source, jobs: Job[], needs: string[], path: string): Candidate[] {
   const last = jobs[jobs.length - 1]?.node.range?.[1];
   const firstKey = jobs[0]?.keyOffset;
   if (last === undefined || firstKey === undefined) return [];
-  let name = "verdict-gate";
-  for (let i = 2; jobs.some((j) => j.id === name); i++) name = `verdict-gate-${i}`;
+  // Check names have to be unique in the repository, so the name carries the workflow's.
+  const base = `verdict-gate-${(path.split("/").pop() ?? "").replace(/\.ya?ml$/, "").replace(/[^\w-]/g, "-")}`;
+  let name = base;
+  for (let i = 2; jobs.some((j) => j.id === name); i++) name = `${base}-${i}`;
   const i1 = indentOf(src, firstKey);
   const i2 = `${i1}  `;
   const eol = src.text.indexOf("\n", src.text.slice(0, last).trimEnd().length);

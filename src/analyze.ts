@@ -262,7 +262,7 @@ function scan(files: InputFile[], required: string[] | null, propose: boolean): 
     if (typeof workflow === "string") { fail(workflow); continue; }
     const analysis = new FileAnalysis(path, src, report);
     for (const job of workflow.jobs) analysis.job(job);
-    const gates = gateFindings(src, workflow, required);
+    const gates = gateFindings(src, workflow, required, path);
     for (const m of gates.matched) matched.add(m);
     if (gates.skipped) report.residual.push({ file: path, line: 1, reason: gates.skipped });
     for (const g of gates.findings) analysis.found.push({ ...g, start: g.job.keyOffset, end: g.job.keyOffset + g.job.id.length, step: null, command: null });
