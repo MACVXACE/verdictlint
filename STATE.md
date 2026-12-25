@@ -122,8 +122,9 @@ After pruning, `.cache/tools` is gone. `scripts/verify-oracles.ts` and `study/co
 1. **Weakest component:** a step where a later command needs the output of the failed one goes red by itself. This is most of what the unseen sample got wrong. A rule for `--no-build` and missing files would help, and would need a new sample to measure.
 2. **Kill mode:** a fix that is correct for the exit status and wrong for the author. The first fix for retry loops removed the retries and still passed the scan. Found by reading the fixes for real findings. It now keeps them, and a test counts the attempts.
 3. **Hidden edge:** two edits at one place, checking fixes for thousands of commands, and two workflows that would both have got a job called `verdict-gate`. All fixed, with tests.
-4. **Known wrong finding, left in:** `$(make path) --version`. When `make` fails there is no command to run and the step goes red. Changing the rule now would make the measurement describe another build.
-5. **Upgrade:** confirmation by maintainers.
+4. **Gate blind spot, seen in our own CI:** in run 51704449140, a macOS job never got a runner and was cancelled, and `ci-ok` passed, because no result it listed matched. `ci-ok` now asks for `success` and prints what it was given. Not known yet: which value GitHub passes in this case. If it is `success`, no gate based on `needs` can see it. The proposed fixes are unchanged, and the README names the limit.
+5. **Known wrong finding, left in:** `$(make path) --version`. When `make` fails there is no command to run and the step goes red. Changing the rule now would make the measurement describe another build.
+6. **Upgrade:** confirmation by maintainers.
 
 ## Next command
 None. Not done, and waiting for a go-ahead: npm publish, a release tag, the drafts in `UPSTREAM.md`, any post.

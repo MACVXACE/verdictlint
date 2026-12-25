@@ -132,6 +132,7 @@ Exact triggers and exclusions are in [SPEC.md](SPEC.md).
 - A finding means that this command failing *on its own* leaves the step green. If a later command depends on it, that one may still fail and turn the step red. This is the most common kind of wrong finding, for example `dotnet build` followed by `dotnet publish --no-build`.
 - Only known tools count as verdicts. A custom `./check.sh | tee log` is not reported.
 - With `--required`, a gate that tests an *output* or downloads an artifact of the failed job is assumed to work, so some holes are missed.
+- A job that never starts is not modelled. When GitHub found no runner for one of our own matrix jobs, it was shown as cancelled, but `needs.*.result` was not `failure`, `cancelled` or `skipped`, so a gate with the condition our fixes add stayed green. A failing job is not affected.
 - The workflow file does not say which checks are required. Without `--required`, gate jobs are judged by their shape.
 - A clean report does not mean your CI is correct. It means none of these patterns were found in what was inspected.
 

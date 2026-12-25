@@ -64,5 +64,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
-        run: exit 1
+      # Asks for success instead of listing bad results: a job that never got a runner once matched none of them.
+      - run: |
+          printf '%s\n' "$NEEDS"
+          printf '%s' "$NEEDS" | jq -e 'length == 2 and all(.[]; .result == "success")'
+        env:
+          NEEDS: ${{ toJSON(needs) }}
