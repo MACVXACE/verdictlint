@@ -140,5 +140,11 @@ After pruning, `.cache/tools` is gone. `scripts/verify-oracles.ts` and `study/co
 3. **Gate findings repeat.** One broken gate gives one finding per job behind it, which inflates both counts. The README therefore also counts repositories.
 4. **Upgrade:** follow `if:` conditions on the event when simulating the merge gate. This needs a new sample.
 
+## Release 1.0.0 (2026-12-25)
+1. **`VL104` proposed `|| exit 1 || true`,** although SPEC says it proposes nothing. The test skipped cases that had only advisory findings, so it never looked. Fixed, and the test now covers every case.
+2. **`strict: yes` and `redact: yes` were taken as "no"** by the action, without a word. For `redact` this would have put commands in a public log. Now only true and false are accepted.
+3. **No change in findings.** The 1,200 census repositories were analysed again with the final build. Only the version string in the results differs. The timings are from the build before these two fixes; the machine was too busy to measure again.
+4. **The action from outside:** it runs from a plain checkout without `npm ci`. The bundle was also tried with Node 18 and 20.
+
 ## Next command
-None. Not done, and waiting for a go-ahead: npm publish, a release tag, the drafts in `UPSTREAM.md`, any post.
+None. Left to the owner: `npm publish` and the drafts in `UPSTREAM.md`. After changing `action.yml` or `dist/`, move the `v1` tag with the release.

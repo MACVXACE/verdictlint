@@ -97,6 +97,7 @@ const lineIndent = (script: string, offset: number) => /^[ \t]*/.exec(script.sli
 const unusedName = (script: string, base: string) => { let name = base; for (let i = 2; script.includes(name); i++) name = `${base}${i}`; return name; };
 
 export function posixFixes(src: Source, step: Step, run: Scalar, shell: Shell & { kind: "posix" }, rule: string, ast: List, target: Simple): Candidate[] {
+  if (rule === "VL104") return []; // `|| true` is written on purpose. Only the author knows whether the failure should count.
   const script = String(run.value);
   const edit = (description: string, edits: Edit[]) => inScript(src, step, run, description, edits);
   const at = (offset: number, text: string): Edit => ({ start: offset, end: offset, text });

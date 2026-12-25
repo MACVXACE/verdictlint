@@ -1,4 +1,4 @@
-{"engine":"0.1.0","fetched":"2026-12-25","truncatedFiles":0,"records":[
+{"engine":"1.0.0","fetched":"2026-12-25","truncatedFiles":0,"records":[
 {"id":"00170ff4f9c8","stratum":"mid","language":"javascript","files":0},
 {"id":"0047485befd8","stratum":"mid","language":"go","files":3,"coverage":{"files":3,"unparsedFiles":0,"jobs":3,"scripts":2,"analyzed":2,"inconclusive":0,"unsupportedShell":0,"unparsed":0,"verdictCommands":1,"reachesStep":1,"handled":0,"masked":0,"undecided":0,"assumedShell":0,"reusableCalls":0},"rules":{"VL101":0,"VL102":0,"VL103":0,"VL104":0,"VL105":0,"VL106":0,"VL201":0,"VL202":0,"VL203":0,"VL204":0,"VL206":0},"errors":0,"piped":0,"requiredChecks":0,"requiredMatched":0,"holes":0},
 {"id":"00ad255078a4","stratum":"mid","language":"csharp","files":0},

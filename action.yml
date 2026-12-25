@@ -34,8 +34,13 @@ runs:
         VL_SARIF: ${{ inputs.sarif-file }}
       run: |
         args=(--sarif --output "$VL_SARIF")
-        if [ "$VL_STRICT" = true ]; then args+=(--strict); fi
-        if [ "$VL_REDACT" = true ]; then args+=(--redact); fi
+        for option in strict:"$VL_STRICT" redact:"$VL_REDACT"; do
+          case "${option#*:}" in
+            true|True|TRUE) args+=("--${option%%:*}") ;;
+            false|False|FALSE|"") ;;
+            *) echo "::error::verdictlint: ${option%%:*} must be true or false"; exit 2 ;;
+          esac
+        done
         if [ -n "$VL_REQUIRED" ]; then args+=(--required "$VL_REQUIRED"); fi
         paths=()
         while IFS= read -r p; do if [ -n "$p" ]; then paths+=("$p"); fi; done <<< "$VL_PATHS"

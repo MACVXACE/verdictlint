@@ -22,7 +22,7 @@ function applied(text: string, f: Finding, required?: string[]) {
 }
 
 describe("proposed fixes", () => {
-  const flawed = cases.filter((c) => scan(c.workflow.join("\n"), c.required).findings.some((f) => !BY_HAND.includes(f.rule)));
+  const flawed = cases.filter((c) => scan(c.workflow.join("\n"), c.required).findings.length > 0);
 
   test("the cases cover every rule that has a fix", () => {
     const rules = new Set(flawed.flatMap((c) => scan(c.workflow.join("\n"), c.required).findings.map((f) => f.rule)).filter((r) => !BY_HAND.includes(r)));

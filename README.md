@@ -56,17 +56,19 @@ Measured on 2026-12-25 over 8,797 workflow files from 1,042 public repositories.
 
 ### Is a finding worth acting on?
 
-The first version reported every lost exit status as an error. A review in 564 repositories showed that this was right about the exit status and wrong about the priority. Most findings nobody would fix were builds, where a later command fails anyway because the output is missing. These are now warnings. An error means a lost test, lint, type-check or scan result, a broken merge gate, or a build that nothing later in the job uses.
+**In 549 repositories the rules had never seen, 40 of 53 errors (75.5%) were worth fixing**, and 47 (88.7%) were correct.
+
+An early version reported every lost exit status as an error. A review in 564 repositories showed that this was right about the exit status and wrong about the priority. Most findings nobody would fix were builds, where a later command fails anyway because the output is missing. These are now warnings. An error means a lost test, lint, type-check or scan result, a broken merge gate, or a build that nothing later in the job uses.
 
 | Findings reviewed one by one | Correct | Worth fixing |
 |---|---:|---:|
-| Errors before the split, 564 repositories | 78 of 86 (90.7%) | 45 of 86 (52.3%) |
-| Errors after it, same repositories | 39 of 40 (97.5%) | 37 of 40 (92.5%) |
-| Errors and warnings after it, same repositories | 76 of 84 (90.5%) | 45 of 84 (53.6%) |
 | **Errors in 549 new repositories** | 47 of 53 (88.7%) | 40 of 53 (75.5%) |
-| Same new repositories, had there been no split | 57 of 84 (67.9%) | 41 of 84 (48.8%) |
+| Same repositories, had there been no split | 57 of 84 (67.9%) | 41 of 84 (48.8%) |
+| Errors before the split, 564 repositories | 78 of 86 (90.7%) | 45 of 86 (52.3%) |
+| Errors after it, same repositories (tuned on them) | 39 of 40 (97.5%) | 37 of 40 (92.5%) |
+| Errors and warnings after it, same repositories | 76 of 84 (90.5%) | 45 of 84 (53.6%) |
 
-- **The bold row is the number to expect.** The split was designed on the 564 repositories, so the result there is too good. The 549 were fetched after the rules had been committed, and no rule was changed because of them.
+- **The first row is the number to expect.** The split was designed on the 564 repositories, so the result there is too good. The 549 were fetched after the rules had been committed, and no rule was changed because of them.
 - **Findings cluster.** Those 53 errors are in 25 repositories, 13 of them in a single one. In 19 of the 25, at least one was worth fixing.
 - **The cost.** 8 of the 45 findings worth fixing in the 564 repositories are now warnings, and 1 of 41 in the new ones. `--strict` still fails on them.
 - **Not included.** In these samples only errors and lost builds were reviewed, not the other warnings, many of which are deliberate.
@@ -81,12 +83,12 @@ The sample comes from GitHub search in ten languages, by stars. It is not a rand
 verdictlint is not on npm yet, so run it from this repository (Node 22 or later):
 
 ```sh
-npx github:MACVXACE/verdictlint         # the workflows and actions in this repository
-npx github:MACVXACE/verdictlint --required ci-ok   # also simulate the merge gate
-npx github:MACVXACE/verdictlint --sarif --output r.sarif
+npx github:MACVXACE/verdictlint#v1.0.0         # the workflows and actions in this repository
+npx github:MACVXACE/verdictlint#v1.0.0 --required ci-ok   # also simulate the merge gate
+npx github:MACVXACE/verdictlint#v1.0.0 --sarif --output r.sarif
 ```
 
-As a GitHub Action, with results in code scanning. There is no release yet, so pin the full commit SHA you have reviewed in place of `main`:
+As a GitHub Action, with results in code scanning. It installs nothing and uses the `node` that GitHub's runners come with; on your own runners, install Node 22 or later. `v1` follows new 1.x releases. For a fixed version, use `v1.0.0` or the full commit SHA.
 
 ```yaml
 jobs:
@@ -97,7 +99,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v7
-      - uses: MACVXACE/verdictlint@main
+      - uses: MACVXACE/verdictlint@v1
         with:
           required-checks: |
             ci-ok

@@ -35,6 +35,15 @@ test("the action's own file passes the linter", () => {
   expect([r.findings, r.errors, r.coverage.unparsed]).toEqual([[], [], 0]);
 });
 
+test.skipIf(!existsSync("dist/cli.js"))("strict and redact take true or false, and anything else is an error, not a silent no", () => {
+  writeFileSync(join(dir, "warn.yml"), "on: push\njobs:\n  t:\n    steps:\n      - run: npm test || true\n");
+  const code = (inputs: Record<string, string>) => runAction({ paths: "warn.yml", ...inputs }).code;
+  expect(["true", "True", "TRUE"].map((strict) => code({ strict }))).toEqual([1, 1, 1]);
+  expect(["false", "False", "FALSE", ""].map((strict) => code({ strict }))).toEqual([0, 0, 0, 0]);
+  expect([{ strict: "yes" }, { strict: "1" }, { redact: "on" }, { strict: "\n::warning::x" }].map(code)).toEqual([2, 2, 2, 2]);
+  expect(runAction({ paths: "warn.yml", redact: "TRUE" }).out).not.toContain("npm test");
+});
+
 test.skipIf(!existsSync("dist/cli.js"))("runs end to end, and hostile inputs stay data", () => {
   mkdirSync(join(dir, "a b"), { recursive: true });
   writeFileSync(join(dir, "a b", "w.yml"), "on: push\njobs:\n  t:\n    steps:\n      - run: npm test | tee x\n");

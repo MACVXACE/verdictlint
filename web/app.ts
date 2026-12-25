@@ -152,13 +152,14 @@ $("census-body").append(
   el("h3", {}, "Required checks that cannot block"),
   el("p", {}, `${num(census.all.gates.withMatchedJobs)} of these repositories publish required checks that match a job in their pull request workflows. In ${num(census.all.gates.withHole)} of them (${census.all.gates.withHolePct}%), at least one upstream job can fail while every required check stays green or skipped.`),
   el("h3", {}, "Is it right?"),
-  el("p", {}, `An error should be worth fixing. The first version reported every lost exit status as an error, and only ${share(r.unseen.before.worthFixing, r.unseen.before)} were worth it. Most of the others were builds, where a later command fails anyway. Those are now warnings.`),
+  el("p", {}, el("strong", {}, `In ${num(r.holdoutRepositories)} repositories the rules had never seen, ${share(r.holdout.errors.worthFixing, r.holdout.errors)} errors were worth fixing`), `, and ${share(r.holdout.errors.correct, r.holdout.errors)} were correct.`),
+  el("p", {}, "An early version reported every lost exit status as an error. Many of those were builds, where a later command fails anyway. They are now warnings."),
   table("Findings reviewed one by one", ["", "Correct", "Worth fixing"], [
-    [`Errors before the split, ${num(r.unseenRepositories)} repositories`, r.unseen.before] as const,
-    [`Errors after it, same repositories`, r.unseen.errors] as const,
     [`Errors in ${num(r.holdoutRepositories)} new repositories`, r.holdout.errors] as const,
+    [`Errors before the split, ${num(r.unseenRepositories)} repositories`, r.unseen.before] as const,
+    ["Errors after it, same repositories (tuned on them)", r.unseen.errors] as const,
   ].map(([label, t]) => [label, share(t.correct, t), share(t.worthFixing, t)])),
-  el("p", {}, `Expect the last row. The split was designed on the first sample, so the result there is too good. The new repositories were fetched after the rules had been committed. A text search for piped test commands would have reported ${num(census.all.piped.total)} places in the main sample, of which ${num(census.all.piped.masked)} really lose the exit status.`),
+  el("p", {}, `Expect the first row. The split was designed on the other sample, so its last row is too good. The new repositories were fetched after the rules had been committed. A text search for piped test commands would have reported ${num(census.all.piped.total)} places in the main sample, of which ${num(census.all.piped.masked)} really lose the exit status.`),
   el("h3", {}, "How it was done, and what it does not show"),
   el("ul", {}, ...[
     "The sample is taken from GitHub search in ten languages, by stars. It is not a random sample of all repositories, and private repositories may differ.",

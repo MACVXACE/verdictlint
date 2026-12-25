@@ -7370,6 +7370,7 @@ var unusedName = (script, base2) => {
   return name;
 };
 function posixFixes(src, step, run, shell, rule2, ast, target) {
+  if (rule2 === "VL104") return [];
   const script = String(run.value);
   const edit = (description, edits) => inScript(src, step, run, description, edits);
   const at = (offset, text) => ({ start: offset, end: offset, text });
@@ -8696,7 +8697,7 @@ function ruleById(id) {
 }
 
 // src/version.ts
-var VERSION = "0.1.0";
+var VERSION = "1.0.0";
 
 // src/analyze.ts
 var MAX_FILE_BYTES = 2 * 1024 * 1024;

@@ -45,17 +45,19 @@ ${RULES.filter((r) => r.id !== "VL205").map((r) => row([`\`${r.id}\` ${r.name}${
 
 ### Is a finding worth acting on?
 
-The first version reported every lost exit status as an error. A review in ${num(v.unseenRepositories)} repositories showed that this was right about the exit status and wrong about the priority. Most findings nobody would fix were builds, where a later command fails anyway because the output is missing. These are now warnings. An error means a lost test, lint, type-check or scan result, a broken merge gate, or a build that nothing later in the job uses.
+**In ${num(v.holdoutRepositories)} repositories the rules had never seen, ${v.holdout.errors.worthFixing} of ${v.holdout.errors.reviewed} errors (${v.holdout.errors.worthFixingPct}%) were worth fixing**, and ${v.holdout.errors.correct} (${v.holdout.errors.precisionPct}%) were correct.
+
+An early version reported every lost exit status as an error. A review in ${num(v.unseenRepositories)} repositories showed that this was right about the exit status and wrong about the priority. Most findings nobody would fix were builds, where a later command fails anyway because the output is missing. These are now warnings. An error means a lost test, lint, type-check or scan result, a broken merge gate, or a build that nothing later in the job uses.
 
 ${row(["Findings reviewed one by one", "Correct", "Worth fixing"])}
 |---|---:|---:|
-${tier(`Errors before the split, ${num(v.unseenRepositories)} repositories`, v.unseen.before)}
-${tier("Errors after it, same repositories", v.unseen.errors)}
-${tier("Errors and warnings after it, same repositories", v.unseen.both)}
 ${tier(`**Errors in ${num(v.holdoutRepositories)} new repositories**`, v.holdout.errors)}
-${tier("Same new repositories, had there been no split", v.holdout.before)}
+${tier("Same repositories, had there been no split", v.holdout.before)}
+${tier(`Errors before the split, ${num(v.unseenRepositories)} repositories`, v.unseen.before)}
+${tier("Errors after it, same repositories (tuned on them)", v.unseen.errors)}
+${tier("Errors and warnings after it, same repositories", v.unseen.both)}
 
-- **The bold row is the number to expect.** The split was designed on the ${num(v.unseenRepositories)} repositories, so the result there is too good. The ${num(v.holdoutRepositories)} were fetched after the rules had been committed, and no rule was changed because of them.
+- **The first row is the number to expect.** The split was designed on the ${num(v.unseenRepositories)} repositories, so the result there is too good. The ${num(v.holdoutRepositories)} were fetched after the rules had been committed, and no rule was changed because of them.
 - **Findings cluster.** Those ${v.holdout.errors.reviewed} errors are in ${v.holdoutByRepository.withErrors} repositories, ${v.holdoutByRepository.mostInOne} of them in a single one. In ${v.holdoutByRepository.withOneWorthFixing} of the ${v.holdoutByRepository.withErrors}, at least one was worth fixing.
 - **The cost.** ${v.unseen.warnings.worthFixing} of the ${v.unseen.before.worthFixing} findings worth fixing in the ${num(v.unseenRepositories)} repositories are now warnings, and ${v.holdout.warnings.worthFixing} of ${v.holdout.before.worthFixing} in the new ones. \`--strict\` still fails on them.
 - **Not included.** In these samples only errors and lost builds were reviewed, not the other warnings, many of which are deliberate.

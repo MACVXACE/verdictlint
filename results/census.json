@@ -1,5 +1,5 @@
 {
- "engine": "0.1.0",
+ "engine": "1.0.0",
  "date": "2026-12-25",
  "truncatedFiles": 0,
  "all": {
@@ -402,7 +402,7 @@
  },
  "fixes": {
   "date": "2026-12-25",
-  "engine": "0.1.0",
+  "engine": "1.0.0",
   "errors": 228,
   "withFix": 228,
   "files": 116,

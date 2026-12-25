@@ -2,7 +2,7 @@
 
 ## Reporting
 
-Please open an [issue](https://github.com/MACVXACE/verdictlint/issues) that says only that you have found a security problem and how to reach you. Leave the details out; they are sorted out in private. Only the latest commit on `main` is supported.
+Please report privately with GitHub's [security advisory form](https://github.com/MACVXACE/verdictlint/security/advisories/new), not in a public issue. Fixes go into the latest 1.x release.
 
 ## What to expect from the tool
 

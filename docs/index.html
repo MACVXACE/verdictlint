@@ -33,20 +33,20 @@
   </section>
   <section aria-labelledby="use-title">
     <h2 id="use-title">Use it in CI</h2>
-    <p>As a step in a workflow. Put your required checks where it says <code>ci-ok</code>. There is no release yet, so replace <code>main</code> with the commit you have reviewed.</p>
+    <p>As a step in a workflow. Put your required checks where it says <code>ci-ok</code>. <code>v1</code> follows new 1.x releases; pin <code>v1.0.0</code> or a commit for a fixed version.</p>
     <pre class="snippet" tabindex="0" aria-label="Workflow snippet">permissions:
   contents: read
   security-events: write
 steps:
   - uses: actions/checkout@v7
-  - uses: MACVXACE/verdictlint@main
+  - uses: MACVXACE/verdictlint@v1
     with:
       required-checks: ci-ok
   - uses: github/codeql-action/upload-sarif@v4
     if: ${{ !cancelled() }}
     with:
       sarif_file: verdictlint.sarif</pre>
-    <p>Or from a terminal: <code>npx github:MACVXACE/verdictlint --required ci-ok</code>. It works offline, needs no token and does not run anything it reads. Errors give exit code 1; warnings do so only with <code>--strict</code>.</p>
+    <p>Or from a terminal: <code>npx github:MACVXACE/verdictlint#v1.0.0 --required ci-ok</code>. It works offline, needs no token and does not run anything it reads. Errors give exit code 1; warnings do so only with <code>--strict</code>.</p>
   </section>
   <section id="census" aria-labelledby="census-title">
     <h2 id="census-title">How common is this?</h2>
