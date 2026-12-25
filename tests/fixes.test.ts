@@ -98,7 +98,7 @@ test("in a real shell, the broken scripts exit 0 and the fixed ones do not", () 
     }
     expect(checked).toBeGreaterThan(25);
   } finally { rmSync(dir, { recursive: true }); }
-});
+}, 60_000); // Over a hundred real shells: seconds on a busy CI runner.
 
 test("a lost build is a warning because the next command goes red without its output", () => {
   const dir = mkdtempSync(join(tmpdir(), "lost-build-"));
