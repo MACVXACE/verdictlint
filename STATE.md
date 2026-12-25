@@ -101,5 +101,16 @@ All numbers are in `results/`. `study/raw` holds repository names and is not tra
 - Precision was measured on the engine before the last fixes. Those only removed findings, but there is no third fresh sample.
 - The sample is ranked by GitHub search and is not random. The gate holes counted depend on publicly readable branch rules.
 
+## Gate 5: verification (done 2026-12-25)
+Clean clone on macOS, Node 22: `npm ci`, typecheck, lint, build, 167 tests, `verify_results.py`, headless page check. Rebuilt `dist`, `docs` and README were identical to the committed ones.
+
+### Gate 5 red team
+1. **Weakest component:** CI has never run. Linux and Node 24 are untested until the first push.
+2. **Kill mode:** an outdated `dist/`, which the Action runs. CI rebuilds it and fails on a difference.
+3. **Hidden edge:** the commits contain a personal email address, which a push would publish.
+4. **Upgrade:** confirmation by maintainers.
+
+After pruning, `.cache/tools` is gone. `scripts/verify-oracles.ts` and `study/compare.ts` need those binaries again (`VERDICTLINT_TOOLS`).
+
 ## Next command
-Gate 5: clean clone in `.tmp/clean-verify`, full verification, prune, final report. Nothing is pushed or published without a go-ahead.
+None. Waiting for a go-ahead to push. The steps are in `LAUNCH.md` (local only).
