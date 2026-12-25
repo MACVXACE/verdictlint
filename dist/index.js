@@ -7351,6 +7351,19 @@ function lists(ast) {
   });
   return out;
 }
+var substitutionsOf = /* @__PURE__ */ new WeakMap();
+function substitutions(ast) {
+  const known = substitutionsOf.get(ast);
+  if (known) return known;
+  const out = [];
+  walk(ast, (c) => {
+    if (c.type !== "simple") return;
+    const subs = [...[...c.assigns, ...c.words].flatMap((w) => w.subs), ...c.redirs.flatMap((r) => r.subs)];
+    if (subs.length > 0) out.push({ c, subs });
+  });
+  substitutionsOf.set(ast, out);
+  return out;
+}
 var pipelines = (item) => [item.first, ...item.rest.map((r) => r.pipeline)];
 var itemsAround = (ast, c) => lists(ast).flatMap((l) => l.items).filter((i) => i.start <= c.start && c.end <= i.end).sort((a, b) => a.end - a.start - (b.end - b.start));
 function itemOf(ast, command) {
@@ -7435,18 +7448,17 @@ wait "$${pid}"`) : at(wait, `wait "$${pid}"
 ${lineIndent(script, wait)}`)
     ]));
   }
-  walk(ast, (c) => {
-    if (c.type !== "simple") return;
-    const sub = [...[...c.assigns, ...c.words].flatMap((w) => w.subs), ...c.redirs.flatMap((r) => r.subs)].find((s) => s.items.some((i) => pipelines(i).some((p) => p.commands.includes(target))));
+  for (const { c, subs } of substitutions(ast)) {
+    const sub = subs.find((s) => s.items.some((i) => pipelines(i).some((p) => p.commands.includes(target))));
     const outer = sub ? itemOf(ast, c) : null;
-    if (sub?.start === void 0 || sub.end === void 0 || outer?.first.commands[0] !== c) return;
+    if (sub?.start === void 0 || sub.end === void 0 || outer?.first.commands[0] !== c) continue;
     const name = unusedName(script, "verdict_output");
     out.push(...edit("Run the command in an assignment of its own, which keeps its exit status.", [
       at(outer.start, `${name}=${script.slice(sub.start, sub.end)}
 ${lineIndent(script, outer.start)}`),
       { start: sub.start, end: sub.end, text: `\${${name}}` }
     ]));
-  });
+  }
   return out;
 }
 function pwshFixes(src, step, run, end) {
@@ -7929,14 +7941,16 @@ var Simulator = class {
     return body ? this.list(body, st, ignore) : OK;
   }
   simple(c, st, ignore) {
-    for (const w of [...c.assigns, ...c.words]) {
-      for (const p of w.procs) if (this.holdsTarget(p)) {
-        this.run.ran = true;
-        this.run.undecided ??= "it runs in a process substitution";
+    if (c !== this.target && this.containsTarget(c)) {
+      for (const w of [...c.assigns, ...c.words]) {
+        for (const p of w.procs) if (this.holdsTarget(p)) {
+          this.run.ran = true;
+          this.run.undecided ??= "it runs in a process substitution";
+        }
+        for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
       }
-      for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
+      for (const r of c.redirs) for (const s of r.subs) if (this.holdsTarget(s)) return this.substitution(c, null, s, st);
     }
-    for (const r of c.redirs) for (const s of r.subs) if (this.holdsTarget(s)) return this.substitution(c, null, s, st);
     if (c === this.target) {
       this.run.ran = true;
       this.collectLogs(c);

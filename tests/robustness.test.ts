@@ -69,10 +69,12 @@ const hostile: Record<string, string> = {
   "wrong step types": "on: push\njobs:\n  t:\n    steps: [1, null, [x], {run: 5}, {run: null}, {uses: 7}, {run: [a]}]\n",
 };
 test.each(Object.entries(hostile))("hostile input: %s", (_name, text) => {
-  const started = performance.now();
+  // CPU time: on a busy machine, wall time measures the other programs.
+  const started = process.cpuUsage();
   invariants(run(text));
-  expect(performance.now() - started).toBeLessThan(5000);
-});
+  const { user, system } = process.cpuUsage(started);
+  expect((user + system) / 1000).toBeLessThan(5000);
+}, 60_000);
 
 test("result does not depend on file order", () => {
   const files = seeds.map((text, i) => ({ path: `f${String(i).padStart(3, "0")}.yml`, text }));

@@ -86,6 +86,20 @@ function lists(ast: List): List[] {
   });
   return out;
 }
+const substitutionsOf = new WeakMap<List, { c: Simple; subs: List[] }[]>();
+/** Commands with substitutions in them, found once per script. */
+function substitutions(ast: List): { c: Simple; subs: List[] }[] {
+  const known = substitutionsOf.get(ast);
+  if (known) return known;
+  const out: { c: Simple; subs: List[] }[] = [];
+  walk(ast, (c) => {
+    if (c.type !== "simple") return;
+    const subs = [...[...c.assigns, ...c.words].flatMap((w) => w.subs), ...c.redirs.flatMap((r) => r.subs)];
+    if (subs.length > 0) out.push({ c, subs });
+  });
+  substitutionsOf.set(ast, out);
+  return out;
+}
 const pipelines = (item: AndOr) => [item.first, ...item.rest.map((r) => r.pipeline)];
 /** Statements around a command, innermost first. */
 const itemsAround = (ast: List, c: Command) => lists(ast).flatMap((l) => l.items).filter((i) => i.start <= c.start && c.end <= i.end).sort((a, b) => (a.end - a.start) - (b.end - b.start));
@@ -158,17 +172,16 @@ export function posixFixes(src: Source, step: Step, run: Scalar, shell: Shell & 
     ]));
   }
   // `export X="$(V)"`, `echo "$(V)"`, a heredoc: move the substitution into an assignment of its own.
-  walk(ast, (c) => {
-    if (c.type !== "simple") return;
-    const sub = [...[...c.assigns, ...c.words].flatMap((w) => w.subs), ...c.redirs.flatMap((r) => r.subs)].find((s) => s.items.some((i) => pipelines(i).some((p) => p.commands.includes(target))));
+  for (const { c, subs } of substitutions(ast)) {
+    const sub = subs.find((s) => s.items.some((i) => pipelines(i).some((p) => p.commands.includes(target))));
     const outer = sub ? itemOf(ast, c) : null;
-    if (sub?.start === undefined || sub.end === undefined || outer?.first.commands[0] !== c) return;
+    if (sub?.start === undefined || sub.end === undefined || outer?.first.commands[0] !== c) continue;
     const name = unusedName(script, "verdict_output");
     out.push(...edit("Run the command in an assignment of its own, which keeps its exit status.", [
       at(outer.start, `${name}=${script.slice(sub.start, sub.end)}\n${lineIndent(script, outer.start)}`),
       { start: sub.start, end: sub.end, text: `\${${name}}` },
     ]));
-  });
+  }
   return out;
 }
 

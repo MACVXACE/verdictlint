@@ -436,11 +436,13 @@ class Simulator {
   }
 
   private simple(c: Simple, st: State, ignore: boolean): Status {
-    for (const w of [...c.assigns, ...c.words]) {
-      for (const p of w.procs) if (this.holdsTarget(p)) { this.run.ran = true; this.run.undecided ??= "it runs in a process substitution"; }
-      for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
+    if (c !== this.target && this.containsTarget(c)) {
+      for (const w of [...c.assigns, ...c.words]) {
+        for (const p of w.procs) if (this.holdsTarget(p)) { this.run.ran = true; this.run.undecided ??= "it runs in a process substitution"; }
+        for (const s of w.subs) if (this.holdsTarget(s)) return this.substitution(c, w, s, st);
+      }
+      for (const r of c.redirs) for (const s of r.subs) if (this.holdsTarget(s)) return this.substitution(c, null, s, st);
     }
-    for (const r of c.redirs) for (const s of r.subs) if (this.holdsTarget(s)) return this.substitution(c, null, s, st);
     if (c === this.target) {
       this.run.ran = true;
       this.collectLogs(c);
