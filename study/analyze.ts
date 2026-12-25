@@ -47,7 +47,7 @@ function piped(text: string): number {
   return n;
 }
 
-const sample = process.argv[2]; // "confirm" or "unseen"; the census if absent
+const sample = process.argv[2]; // "confirm", "unseen" or "holdout"; the census if absent
 const strata = sample ? new RegExp(`^${sample}-.*\\.json$`) : /^(popular|mid)-.*\.json$/;
 const records = [];
 const findings = [];

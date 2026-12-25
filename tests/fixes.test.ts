@@ -26,7 +26,7 @@ describe("proposed fixes", () => {
 
   test("the cases cover every rule that has a fix", () => {
     const rules = new Set(flawed.flatMap((c) => scan(c.workflow.join("\n"), c.required).findings.map((f) => f.rule)).filter((r) => !BY_HAND.includes(r)));
-    expect([...rules].sort()).toEqual(["VL101", "VL102", "VL103", "VL105", "VL201", "VL202", "VL203", "VL204", "VL205"]);
+    expect([...rules].sort()).toEqual(["VL101", "VL102", "VL103", "VL105", "VL201", "VL202", "VL203", "VL204", "VL205", "VL206"]);
   });
 
   test.each(flawed)("$id: each fix clears its finding, and all of them leave none", (c) => {
@@ -88,7 +88,7 @@ test("in a real shell, the broken scripts exit 0 and the fixed ones do not", () 
       const text = c.workflow.join("\n");
       const findings = scan(text).findings;
       // One script, whose only problem is a lost status, so that its exit code speaks for the finding.
-      if (findings.length !== 1 || !/^VL10[123]$/.test(findings[0]?.rule ?? "") || !findings[0]?.fix) continue;
+      if (findings.length !== 1 || findings[0]?.severity !== "error" || !/^VL10[123]$/.test(findings[0]?.rule ?? "") || !findings[0]?.fix) continue;
       const failing = (findings[0].command ?? "").replace(/ \d?>.*$/, "").replace(/^(?:time |\w+=\S+ )+/, "");
       const before = runSteps(text, dir, failing);
       if (before.length !== 1) continue;
@@ -97,6 +97,16 @@ test("in a real shell, the broken scripts exit 0 and the fixed ones do not", () 
       checked++;
     }
     expect(checked).toBeGreaterThan(25);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a lost build is a warning because the next command goes red without its output", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lost-build-"));
+  const run = (script: string) => spawnSync("bash", ["-e", "-c", `cargo() { return 1; }\n${script}`], { cwd: dir }).status;
+  try {
+    const script = (id: string) => String(cases.find((c) => c.id === id)?.workflow.slice(6).join("\n"));
+    expect(run(script("lost-build-then-test"))).toBeGreaterThan(0);
+    expect(run(script("lost-build-is-last"))).toBe(0);
   } finally { rmSync(dir, { recursive: true }); }
 });
 

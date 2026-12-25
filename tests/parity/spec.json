@@ -1209,7 +1209,7 @@
     "    needs: [lint, test]",
     "    if: always()",
     "    steps:",
-    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'abandoned')",
     "        run: exit 1",
     ""
    ],
@@ -3177,6 +3177,544 @@
      "at": "npm test"
     }
    ]
+  },
+  {
+   "id": "lost-build-then-test",
+   "why": "the tests need the build",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build | tail -3",
+    "          ./target/debug/app --self-test",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-later-step",
+   "why": "a later step uses the build",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build | tail -3",
+    "      - run: |",
+    "          node e2e.mjs",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-is-last",
+   "why": "nothing after it can notice",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build --release | tee log.txt",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-then-upload",
+   "why": "upload-artifact accepts missing files",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build --release | tee log.txt",
+    "      - uses: actions/upload-artifact@v7",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-then-other-action",
+   "why": "an action may need the build",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build --release | tee log.txt",
+    "      - uses: softprops/action-gh-release@v3",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-then-echo",
+   "why": "printing does not notice",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build --release | tee log.txt",
+    "          echo done",
+    "      - run: |",
+    "          echo finished",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-then-failure-step",
+   "why": "a step for failures does not run",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build --release | tee log.txt",
+    "      - if: failure()",
+    "        run: ./collect-logs.sh",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo build"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-then-build-pwsh",
+   "why": "another build does not notice",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo build --release",
+    "          cargo check --workspace",
+    "          Write-Host \"ok\"",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL105",
+     "at": "cargo build"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-no-build-pwsh",
+   "why": "`run --no-build` needs it",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          dotnet build App.csproj",
+    "          dotnet run --no-build --project App.csproj",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL105",
+     "at": "dotnet build App",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "lost-build-cmdlet-pwsh",
+   "why": "Compress-Archive stops on a missing file",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: windows-latest",
+    "    steps:",
+    "      - run: |",
+    "          go build -o out/app.exe ./main",
+    "          Compress-Archive -Path out/app.exe -DestinationPath out/app.zip",
+    "          go vet ./...",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL105",
+     "at": "go build",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "lost-test-then-work",
+   "why": "a lost test result stays lost",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          cargo test | tail -3",
+    "          ./target/debug/app",
+    "      - run: |",
+    "          node e2e.mjs",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "cargo test"
+    }
+   ]
+  },
+  {
+   "id": "make-target-check",
+   "why": "the target's name says check",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          make -C os check | tail -3",
+    "      - run: |",
+    "          ./use.sh",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "make -C os check"
+    }
+   ]
+  },
+  {
+   "id": "make-target-other",
+   "why": "any other target is a build",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          make release | tail -3",
+    "      - run: |",
+    "          ./use.sh",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "make release",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "maven-package-runs-tests",
+   "why": "`mvn package` runs the tests",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          mvn -B package | tail -3",
+    "      - run: |",
+    "          java -jar target/app.jar",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "mvn -B package"
+    }
+   ]
+  },
+  {
+   "id": "maven-package-skips-tests",
+   "why": "only a build with -DskipTests",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          mvn -B package -DskipTests | tail -3",
+    "      - run: |",
+    "          java -jar target/app.jar",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "mvn -B package",
+     "severity": "warning"
+    }
+   ]
+  },
+  {
+   "id": "server-script",
+   "why": "a server is not a check",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run start:e2e > app.log 2>&1 &",
+    "          npm run test-server:writable &",
+    "          sleep 5",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "server-tests",
+   "why": "`test:server` tests the server",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          npm run test:server | tail -3",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL101",
+     "at": "npm run test:server"
+    }
+   ]
+  },
+  {
+   "id": "gate-misses-abandoned",
+   "why": "a job without a runner is neither failure nor cancelled",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL206",
+     "at": "  ok:"
+    }
+   ]
+  },
+  {
+   "id": "gate-misses-abandoned-script",
+   "why": "the same test in a script",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          if [ \"${{ needs.t.result }}\" = \"failure\" ]; then exit 1; fi",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL206",
+     "at": "  ok:"
+    }
+   ]
+  },
+  {
+   "id": "gate-tests-abandoned",
+   "why": "all three are tested",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'abandoned')",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-asks-for-success",
+   "why": "anything but success fails",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: |",
+    "          if [ \"${{ needs.t.result }}\" != \"success\" ]; then exit 1; fi",
+    ""
+   ],
+   "expect": []
+  },
+  {
+   "id": "gate-abandoned-listed",
+   "why": "a listed gate is checked",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": [
+    {
+     "rule": "VL206",
+     "at": "  ok:"
+    }
+   ],
+   "required": [
+    "ok"
+   ]
+  },
+  {
+   "id": "gate-abandoned-unlisted",
+   "why": "an unlisted gate guards nothing",
+   "workflow": [
+    "on: pull_request",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": [],
+   "required": [
+    "t"
+   ]
+  },
+  {
+   "id": "gate-abandoned-push",
+   "why": "does not guard merges",
+   "workflow": [
+    "on: push",
+    "jobs:",
+    "  t:",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: npm test",
+    "  ok:",
+    "    if: always()",
+    "    needs: [t]",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')",
+    "        run: exit 1",
+    ""
+   ],
+   "expect": []
   }
  ]
 }

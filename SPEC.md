@@ -94,6 +94,10 @@ Matched on the parsed argument vector, never on raw text. Leading wrappers are s
 
 Invocations with `--version`, `-version`, `-V`, `--help` or `-h` as an argument are not verdicts. Neither are fixers (`--fix`, `--write`), nor scanners that exit 0 on findings unless told otherwise (`trivy` without `--exit-code`, `semgrep` without `--error`).
 
+Script names that start something and leave it running are not verdicts either: those beginning with `start`, `serve` or `watch`, and those whose part before the first `:` ends in `-server`. `test:server` is a test.
+
+Every verdict has a kind: `test`, `lint`, `types`, `scan` or `build`. `make` and `just` targets are builds unless the target's name says test, lint or type check. Maven's `package`, `install` and `verify` and Gradle's `build` run the tests, so they are tests unless the command line skips them (`-DskipTests`, `-Dmaven.test.skip`, `-x test`).
+
 **Pass-through sinks** exit 0 regardless of what they read: `tee`, `cat`, `tail`, `head`, `sed`, `sort`, `uniq`, `tr`, `cut`, `ts`, `nl`, `column`, `fold`, `awk` without an `exit`. Any other last stage may carry a verdict of its own, so the command is `undecided`, not a finding.
 
 ## 7. Exit-status model
@@ -126,7 +130,7 @@ Rules verified against bash 3.2 on 2026-12-25 and re-verified by the differentia
 
 ## 8. Rules
 
-Accidental constructs are errors. Constructs that a person writes on purpose are warnings and do not fail the build unless `--strict`.
+Accidental constructs are errors, except for some lost builds (see below). Constructs that a person writes on purpose are warnings and do not fail the build unless `--strict`.
 
 | Rule | Severity | Trigger | Does not trigger |
 |---|---|---|---|
@@ -142,9 +146,17 @@ Accidental constructs are errors. Constructs that a person writes on purpose are
 | `VL204` gate-omits-need | error | Gate made only of `run` steps, with `always()`/`!cancelled()`, that can `exit` non-zero and reads `needs.X.result` by name in a step, but never reads a listed need Y | Any `uses` step; results read only in the job's `if`; wildcard or `toJSON(needs)`; Y is an ancestor of a need that is checked for success |
 | `VL205` required-check-hole | error | Only with `--required`, in workflows triggered by `pull_request*` or `merge_group`. Job J is upstream of a required job, J is not required, and J failing leaves every required job in that workflow green or skipped | A required gate reads the result; J has `continue-on-error`; the skipped job is required under a matrix-leg, templated or `caller / inner` name (GitHub then never reports that check, so it stays pending and blocks); a later job tests an output of J in a step, or downloads artifacts when J uploads one; J only supplies outputs and everything after it still runs |
 
-`VL202`, `VL203` and `VL204` apply only to workflows triggered by `pull_request*` or `merge_group`.
+| `VL206` gate-misses-abandoned | warning | Gate made only of `run` steps, with `always()`/`!cancelled()`, that can `exit` non-zero and compares `needs` results with `failure`, but mentions neither `success` nor `abandoned`. GitHub gives a job that never got a runner the undocumented result `abandoned` | The gate asks for `success`, tests `abandoned`, or uses `toJSON(needs)`; any `uses` step; with `--required`, a job that is not listed |
+
+`VL202`, `VL203`, `VL204` and `VL206` apply only to workflows triggered by `pull_request*` or `merge_group`.
 
 With `--required`, `VL202` is replaced by `VL205` for listed jobs and dropped for unlisted ones.
+
+### Lost builds
+
+VL101, VL102, VL103 and VL105 are reported as warnings when V is of kind `build` and something that runs after V in the job could fail because of it. A lost test or lint result is gone. A lost build usually is not: what comes next needs its output and fails.
+
+"Could fail because of it" is any command after V in the script, or in a later step, except: another build, lint, type check or scan without `--no-build`; a command that only prints or filters (`echo`, `printf`, `cat`, `tee`, `Write-Host` and similar); `cd`, `export`, `set`, `exit`; an assignment without a substitution. A later step counts unless it runs only after a failure. A later `uses:` step counts unless it is `actions/upload-artifact` or `actions/cache`, which accept missing files. A script that cannot be parsed counts. The message then ends with "A later command may still fail because of it."
 
 SARIF: `error` → `level: error`, `warning` → `level: warning`; rule metadata in `tool.driver.rules`; `partialFingerprints` from rule, path, job, step and command text, not line number, so findings survive unrelated edits.
 
@@ -152,7 +164,7 @@ Suppression: `# verdictlint: ignore VL104 -- reason` on the finding's line or th
 
 ### Fixes
 
-Every error-level rule and `VL202` propose a fix. `VL104` and `VL106` do not: `|| true` and `continue-on-error` are written on purpose, and only the author knows whether the failure should count.
+Every error-level rule, `VL202` and `VL206` propose a fix. `VL104` and `VL106` do not: `|| true` and `continue-on-error` are written on purpose, and only the author knows whether the failure should count.
 
 | Rule | Candidates, in order |
 |---|---|
@@ -162,6 +174,7 @@ Every error-level rule and `VL202` propose a fix. `VL104` and `VL106` do not: `|
 | `VL105` | `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` after the command; `shell: bash` if the step also runs on Linux or macOS |
 | `VL201` | `outcome` in place of `conclusion` |
 | `VL202`, `VL203`, `VL204` | `if: always()` and a first step that fails when a needed job failed, was cancelled, or never got a runner (`abandoned`) |
+| `VL206` | `contains(needs.*.result, 'abandoned')` next to each `contains(needs.*.result, 'failure')`; otherwise the step above |
 | `VL205` | The same in the required job, if that job does no work of its own; otherwise a new job `verdict-gate-<workflow file>`, which then has to be made a required check |
 
 A candidate is shown only if the patched file, scanned again, no longer has the finding, has no new one, and has no more undecided or unparsed scripts than before. If none qualifies, the finding is reported without a fix. A skipped job is not treated as failed by the added step, because jobs are often skipped on purpose; `needs` is extended so that every job with a hole is tested directly.

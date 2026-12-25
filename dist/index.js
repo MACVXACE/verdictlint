@@ -101,10 +101,23 @@ var SUB = new Map(Object.entries({
 }));
 var RUNNERS = /* @__PURE__ */ new Map([["npm", ["run", "run-script"]], ["yarn", ["run"]], ["pnpm", ["run"]], ["bun", ["run"]]]);
 var NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^(print|echo|list|show|stop|start|clean|install|setup|fmt|format|fix)[-_:.]|(^|[-_:.])get[-_:.]/;
+var SERVER_SCRIPT = /^(start|serve|watch)($|[:_-])|^[^:]*-server($|:)/;
+var TARGET_KINDS = [
+  [/(^|[-_:.])(lint|eslint|stylelint)($|[-_:.])/, "lint"],
+  [/(^|[-_:.])(types?|typecheck|tsc)($|[-_:.])/, "types"],
+  [/(^|[-_:.])(tests?|e2e|unit|integration|spec|coverage|check|verify|validate)($|[-_:.])/, "test"]
+];
 var FIXER_SCRIPT = /(^|[:_-])(fix|write)($|[:_-])/;
 var NOT_A_CHECK = /* @__PURE__ */ new Set(["--version", "-version", "-V", "--help", "-h", "--fix", "--write", "--fix-only", "--autocorrect"]);
 var PASS_THROUGH = /* @__PURE__ */ new Set(["tee", "cat", "tail", "head", "sed", "sort", "uniq", "tr", "cut", "ts", "nl", "column", "fold"]);
 var BENIGN = /* @__PURE__ */ new Set(["echo", "printf", "true", ":", "cat", "sleep", "ls", "touch"]);
+function ignoresBuild(argv) {
+  const verdict = classify(argv);
+  if (verdict) return verdict.kind !== "test" && !argv.includes("--no-build");
+  const name = argv[0];
+  return name === void 0 || name !== null && (BENIGN.has(name) || HOUSEKEEPING.has(name.toLowerCase()) || isPassThrough(argv));
+}
+var HOUSEKEEPING = /* @__PURE__ */ new Set(["cd", "export", "set", "exit", "write-host", "write-output"]);
 function isPassThrough(argv) {
   const args = unwrap(argv);
   const name = base(args[0]);
@@ -153,11 +166,14 @@ function classify(argv) {
   const first = positional[0];
   if (name === "make" || name === "gmake" || name === "just") {
     if (positional.some((t) => NOT_MAKE_TARGETS.test(t)) || a.includes("-n") || a.includes("--dry-run")) return null;
-    return { label: first ? `${name} ${first}` : name, kind: "build" };
+    return { label: first ? `${name} ${first}` : name, kind: TARGET_KINDS.find(([p]) => positional.some((t) => p.test(t)))?.[1] ?? "build" };
   }
   if (["mvn", "mvnw", "gradle", "gradlew"].includes(name)) {
     const goal = positional.find((t) => /(^|:)(test|check|verify|build|assemble|package|install|compile|lint|integrationTest)/.test(t));
-    return goal ? { label: `${name} ${goal}`, kind: /test|check|verify/.test(goal) ? "test" : "build" } : null;
+    if (!goal) return null;
+    const skipsTests = a.some((x, i) => x !== null && (/^-D(skipTests|maven\.test\.skip)(=true)?$/.test(x) || x === "test" && a[i - 1] === "-x"));
+    const runsTests = name.startsWith("mvn") ? /test|verify|package|install/i : /test|check|(^|:)build$/i;
+    return { label: `${name} ${goal}`, kind: !skipsTests && runsTests.test(goal) ? "test" : "build" };
   }
   if (name === "cmake") return a[1] === "--build" ? { label: "cmake --build", kind: "build" } : null;
   if (name === "trivy") return a.some((x) => x?.startsWith("--exit-code")) ? { label: "trivy", kind: "scan" } : null;
@@ -174,7 +190,7 @@ function classify(argv) {
   const runners2 = RUNNERS.get(name);
   if (runners2 && first !== void 0 && runners2.includes(first)) {
     const script = positional[1];
-    if (script === void 0 || !SCRIPT_NAME.test(script) || FIXER_SCRIPT.test(script)) return null;
+    if (script === void 0 || !SCRIPT_NAME.test(script) || FIXER_SCRIPT.test(script) || SERVER_SCRIPT.test(script)) return null;
     return { label: `${name} run ${script}`, kind: /lint/.test(script) ? "lint" : /typ|tsc/.test(script) ? "types" : /build|compile/.test(script) ? "build" : "test" };
   }
   if (name === "cargo" && first === "deny" && ["list", "init", "fetch"].includes(positional[1] ?? "")) return null;
@@ -7473,6 +7489,14 @@ ${indentOf(src, start)}`).join("") });
 ${indent}` });
   return [{ description: `Always run \`${job.id}\`, and fail it when ${only ? quoted(only) : "a job it needs"} fails or is cancelled.`, edits, requires: null }];
 }
+function testAbandoned(src, job) {
+  const [from, , to] = job.node.range ?? [0, 0, 0];
+  const edits = [...src.text.slice(from, to).matchAll(/contains\(needs\.\*\.result, 'failure'\)/g)].map((m) => {
+    const start = from + m.index;
+    return { start, end: start + m[0].length, text: `(${m[0]} || contains(needs.*.result, 'abandoned'))` };
+  });
+  return edits.length === 0 ? [] : [{ description: "Test for `abandoned` too, the result of a job that never got a runner.", edits, requires: null }];
+}
 function aggregator(src, jobs, needs, path) {
   const last = jobs[jobs.length - 1]?.node.range?.[1];
   const firstKey = jobs[0]?.keyOffset;
@@ -8161,7 +8185,16 @@ function gateFindings(src, wf, required, path) {
     }
     const inSteps = needsUse(job.steps.flatMap((s) => src.scalars(s.node)));
     const pure = job.steps.every((s) => s.uses === null) && !job.hasOutputs;
-    if (always && pure && !use.all && inSteps.results.size > 0 && src.scalars(job.node).some((t) => /\bexit\s{1,4}["']?[1-9]|setFailed|process\.exit\(\s?1/.test(t))) {
+    const texts = src.scalars(job.node);
+    const canFail = always && pure && texts.some((t) => /\bexit\s{1,4}["']?[1-9]|setFailed|process\.exit\(\s?1/.test(t));
+    if (canFail && (required === null || requiredIds.has(job.id)) && (inSteps.all || inSteps.results.size > 0) && texts.some((t) => /["']failure["']/.test(t)) && !texts.some((t) => /success|abandoned|toJSON/i.test(t))) out.push({
+      rule: "VL206",
+      job,
+      message: `${quote(job.id)} fails when a needed job has the result \`failure\`, but a job that never got a runner has the result \`abandoned\`, which it does not test.`,
+      trace: ["GitHub finds no runner for a needed job and gives up", "`needs` reports `abandoned`", `${quote(job.id)} passes`],
+      fixes: [...testAbandoned(src, job), ...strengthen(src, job, [], null)]
+    });
+    if (canFail && !use.all && inSteps.results.size > 0) {
       const covered = /* @__PURE__ */ new Set();
       if (use.strict) for (const r of use.results) {
         const j = byId.get(r);
@@ -8496,6 +8529,13 @@ function isNative(argv) {
   const base2 = (name.split(/[\\/]/).pop() ?? "").toLowerCase();
   return /\.(exe|cmd|bat)$/.test(base2) || NATIVE.has(base2) || classify(argv) !== null;
 }
+function lastBuildUserPwsh(script) {
+  const user = splitStatements(script)?.findLast((s) => {
+    const argv = firstCommand(s.text);
+    return BLOCK.test(s.text) || (argv.length === 0 ? s.text.includes("(") : !ignoresBuild(argv));
+  });
+  return user?.start ?? -1;
+}
 function analyzePwsh(script) {
   const statements = splitStatements(script);
   if (statements === null) return { ok: false, message: "unbalanced quotes or brackets" };
@@ -8633,6 +8673,13 @@ var RULES = [
     "error",
     "This job can fail while every required check in its workflow stays green or skipped.",
     "Make the job a required check, or have a required job run with `if: always()` and check its result."
+  ),
+  rule(
+    "VL206",
+    "gate-misses-abandoned",
+    "warning",
+    "GitHub gives a job that never got a runner the undocumented result `abandoned`, and this gate does not test for it.",
+    "Fail when any `needs.*.result` is not `success`, or test for `abandoned` as well."
   )
 ];
 var BY_ID = new Map(RULES.map((r) => [r.id, r]));
@@ -8651,6 +8698,13 @@ var MAX_VERDICTS_PER_SCRIPT = 300;
 var MAX_RESCAN = 5e7;
 var CAUSE_RULE = { pipe: "VL101", "and-list": "VL102", overwritten: "VL103", fallback: "VL104" };
 var IGNORE = /#\s{0,8}verdictlint:\s{0,8}ignore\s{1,8}(VL\d{3}(?:\s?,\s?VL\d{3}){0,20})\s{1,8}--\s{1,8}\S/;
+function lastBuildUser(ast) {
+  let last = -1;
+  walk(ast, (c) => {
+    if (c.type === "test" || c.type === "simple" && !ignoresBuild(argvOf(c))) last = Math.max(last, c.start);
+  });
+  return last;
+}
 var FileAnalysis = class {
   constructor(path, src, report, propose) {
     this.path = path;
@@ -8721,6 +8775,7 @@ var FileAnalysis = class {
         this.residual(start, `PowerShell script not parsed: ${result.message}`);
         return;
       }
+      const lastUser = lastBuildUserPwsh(text);
       for (const v of result.verdicts) {
         const at = { start: map2(v.start), end: map2(v.end), command: snippet(v.start, v.end), logs: [] };
         if (alreadyRed) {
@@ -8732,12 +8787,14 @@ var FileAnalysis = class {
           this.residual(at.start, `${quote(v.verdict.label)}: masked under PowerShell, but the step's \`if:\` may exclude Windows`);
         } else if (v.outcome === "masked") {
           count("masked");
+          const lost2 = this.lostBuild(v.verdict.kind, job, index, v.end <= lastUser);
           this.found.push({
             rule: "VL105",
             ...at,
             job,
             step,
-            message: `If ${quote(v.verdict.label)} fails, the step still passes: ${v.detail}.`,
+            severity: lost2.severity,
+            message: `If ${quote(v.verdict.label)} fails, the step still passes: ${v.detail}.${lost2.note}`,
             trace: [`${quote(v.verdict.label)} fails and sets \`$LASTEXITCODE\``, v.detail, "the step is green"],
             fixes: !this.propose ? [] : pwshFixes(this.src, step, run, v.end)
           });
@@ -8754,12 +8811,13 @@ var FileAnalysis = class {
         this.residual(map2(parsed.offset), `shell script not parsed: ${parsed.message}`);
         return;
       }
+      const lastUser = lastBuildUser(parsed.ast);
       const targets = [];
       walk(parsed.ast, (x) => {
         if (x.type === "simple" && classify(argvOf(x)) !== null) targets.push(x);
       });
       targets.forEach((target, n) => {
-        const label = classify(argvOf(target))?.label ?? "";
+        const { label = "", kind = "test" } = classify(argvOf(target)) ?? {};
         const at = { start: map2(target.start), end: map2(target.end), command: snippet(target.start, target.end), logs: [] };
         if (alreadyRed) {
           count("handled");
@@ -8788,6 +8846,7 @@ var FileAnalysis = class {
         }
         count("masked");
         const rule2 = CAUSE_RULE[outcome.cause];
+        const lost2 = rule2 === "VL104" ? { severity: void 0, note: "" } : this.lostBuild(kind, job, index, target.end <= lastUser);
         this.found.push({
           rule: rule2,
           start: at.start,
@@ -8795,7 +8854,8 @@ var FileAnalysis = class {
           command: at.command,
           job,
           step,
-          message: `If ${quote(label)} fails, the step still passes: ${outcome.detail}.`,
+          severity: lost2.severity,
+          message: `If ${quote(label)} fails, the step still passes: ${outcome.detail}.${lost2.note}`,
           trace: [`${quote(label)} fails`, ...rule2 === "VL101" ? [shell.why] : [], outcome.detail, "the step is green"],
           fixes: !this.propose ? [] : posixFixes(this.src, step, run, shell, rule2, parsed.ast, target)
         });
@@ -8817,6 +8877,25 @@ var FileAnalysis = class {
       trace: [`${quote(first.command)} fails`, "`continue-on-error` turns the step's conclusion into `success`", "nothing reads `outcome`", "the job is green"],
       fixes: []
     });
+  }
+  /** A lost build is only a warning if a later command could fail because of it. */
+  lostBuild(kind, job, index, usedInScript) {
+    if (kind !== "build" || !(usedInScript || job.steps.slice(index + 1).some((s) => this.usesBuild(s)))) return { severity: "error", note: "" };
+    return { severity: "warning", note: " A later command may still fail because of it." };
+  }
+  buildUsers = /* @__PURE__ */ new Map();
+  usesBuild(step) {
+    const known = this.buildUsers.get(step);
+    if (known !== void 0) return known;
+    const text = maskExpressions(String(step.run?.value ?? ""));
+    const users = (shell) => {
+      if (shell.kind === "pwsh") return lastBuildUserPwsh(text) >= 0 || !analyzePwsh(text).ok;
+      const parsed = shell.kind === "posix" ? parseShell(text) : null;
+      return !parsed?.ok || lastBuildUser(parsed.ast) >= 0;
+    };
+    const out = !onlyAfterFailure(step.ifText) && (step.run ? step.shells.some(users) : step.uses !== null && !/^actions\/(upload-artifact|cache)\b/.test(step.uses));
+    this.buildUsers.set(step, out);
+    return out;
   }
   readsOutcome(job, step) {
     const texts = this.src.scalars(job.node);
@@ -8976,7 +9055,7 @@ function scan(files, required, propose) {
       }
       const finding = {
         rule: f.rule,
-        severity: ruleById(f.rule).severity,
+        severity: f.severity ?? ruleById(f.rule).severity,
         file: path,
         line: from.line,
         column: from.column,

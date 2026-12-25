@@ -48,6 +48,13 @@ const SUB = new Map<string, Record<string, Kind>>(Object.entries({
 } satisfies Record<string, Record<string, Kind>>));
 const RUNNERS = new Map([["npm", ["run", "run-script"]], ["yarn", ["run"]], ["pnpm", ["run"]], ["bun", ["run"]]]);
 const NOT_MAKE_TARGETS = /(^|[-_:.])(clean|distclean|help|install|uninstall|up|down|stop|start|logs|print|version|fmt|format|fix)$|^(print|echo|list|show|stop|start|clean|install|setup|fmt|format|fix)[-_:.]|(^|[-_:.])get[-_:.]/;
+/** Scripts that start something and leave it running. `test:server` is not one: it tests the server. */
+const SERVER_SCRIPT = /^(start|serve|watch)($|[:_-])|^[^:]*-server($|:)/;
+const TARGET_KINDS: [RegExp, Kind][] = [
+  [/(^|[-_:.])(lint|eslint|stylelint)($|[-_:.])/, "lint"],
+  [/(^|[-_:.])(types?|typecheck|tsc)($|[-_:.])/, "types"],
+  [/(^|[-_:.])(tests?|e2e|unit|integration|spec|coverage|check|verify|validate)($|[-_:.])/, "test"],
+];
 const FIXER_SCRIPT = /(^|[:_-])(fix|write)($|[:_-])/;
 /** Invocations that print information or rewrite files instead of judging them. */
 const NOT_A_CHECK = new Set(["--version", "-version", "-V", "--help", "-h", "--fix", "--write", "--fix-only", "--autocorrect"]);
@@ -57,6 +64,15 @@ const PASS_THROUGH = new Set(["tee", "cat", "tail", "head", "sed", "sort", "uniq
 
 /** Fallbacks and follow-ups that report success and record nothing. */
 export const BENIGN = new Set(["echo", "printf", "true", ":", "cat", "sleep", "ls", "touch"]);
+
+/** Cannot fail because an earlier build did: other checks, output, and shell housekeeping. */
+export function ignoresBuild(argv: Argv): boolean {
+  const verdict = classify(argv);
+  if (verdict) return verdict.kind !== "test" && !argv.includes("--no-build");
+  const name = argv[0];
+  return name === undefined || (name !== null && (BENIGN.has(name) || HOUSEKEEPING.has(name.toLowerCase()) || isPassThrough(argv)));
+}
+const HOUSEKEEPING = new Set(["cd", "export", "set", "exit", "write-host", "write-output"]);
 
 export function isPassThrough(argv: Argv): boolean {
   const args = unwrap(argv);
@@ -111,11 +127,14 @@ export function classify(argv: Argv): Verdict | null {
 
   if (name === "make" || name === "gmake" || name === "just") {
     if (positional.some((t) => NOT_MAKE_TARGETS.test(t)) || a.includes("-n") || a.includes("--dry-run")) return null;
-    return { label: first ? `${name} ${first}` : name, kind: "build" };
+    return { label: first ? `${name} ${first}` : name, kind: TARGET_KINDS.find(([p]) => positional.some((t) => p.test(t)))?.[1] ?? "build" };
   }
   if (["mvn", "mvnw", "gradle", "gradlew"].includes(name)) {
     const goal = positional.find((t) => /(^|:)(test|check|verify|build|assemble|package|install|compile|lint|integrationTest)/.test(t));
-    return goal ? { label: `${name} ${goal}`, kind: /test|check|verify/.test(goal) ? "test" : "build" } : null;
+    if (!goal) return null;
+    const skipsTests = a.some((x, i) => x !== null && (/^-D(skipTests|maven\.test\.skip)(=true)?$/.test(x) || (x === "test" && a[i - 1] === "-x")));
+    const runsTests = name.startsWith("mvn") ? /test|verify|package|install/i : /test|check|(^|:)build$/i;
+    return { label: `${name} ${goal}`, kind: !skipsTests && runsTests.test(goal) ? "test" : "build" };
   }
   if (name === "cmake") return a[1] === "--build" ? { label: "cmake --build", kind: "build" } : null;
   if (name === "trivy") return a.some((x) => x?.startsWith("--exit-code")) ? { label: "trivy", kind: "scan" } : null;
@@ -133,7 +152,7 @@ export function classify(argv: Argv): Verdict | null {
   const runners = RUNNERS.get(name);
   if (runners && first !== undefined && runners.includes(first)) {
     const script = positional[1];
-    if (script === undefined || !SCRIPT_NAME.test(script) || FIXER_SCRIPT.test(script)) return null;
+    if (script === undefined || !SCRIPT_NAME.test(script) || FIXER_SCRIPT.test(script) || SERVER_SCRIPT.test(script)) return null;
     return { label: `${name} run ${script}`, kind: /lint/.test(script) ? "lint" : /typ|tsc/.test(script) ? "types" : /build|compile/.test(script) ? "build" : "test" };
   }
   if (name === "cargo" && first === "deny" && ["list", "init", "fetch"].includes(positional[1] ?? "")) return null;

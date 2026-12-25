@@ -1,15 +1,15 @@
 // Entry point: file text in, report out. No I/O, so the same code runs in Node and in the browser.
 
-import { classify } from "./commands.ts";
+import { classify, ignoresBuild, type Kind } from "./commands.ts";
 import { onlyAfterFailure, osCondition } from "./expr.ts";
 import { changes, applyFix, posixFixes, pwshFixes, type Candidate } from "./fixes.ts";
 import { gateFindings, quote } from "./gates.ts";
 import { readWorkflow, type Job, type Shell, type Step } from "./model.ts";
-import { analyzePwsh } from "./pwsh.ts";
+import { analyzePwsh, lastBuildUserPwsh } from "./pwsh.ts";
 import { ruleById } from "./registry.ts";
-import { maskExpressions, parseShell, walk, type Simple } from "./shell/parse.ts";
+import { maskExpressions, parseShell, walk, type List, type Simple } from "./shell/parse.ts";
 import { argvOf, simulate, type Cause } from "./shell/sim.ts";
-import type { Coverage, Finding, InputFile, Options, Report } from "./types.ts";
+import type { Coverage, Finding, InputFile, Options, Report, Severity } from "./types.ts";
 import { VERSION } from "./version.ts";
 import { Source, type Scalar } from "./yaml.ts";
 
@@ -20,7 +20,14 @@ const MAX_RESCAN = 50_000_000;
 const CAUSE_RULE: Record<Cause, string> = { pipe: "VL101", "and-list": "VL102", overwritten: "VL103", fallback: "VL104" };
 const IGNORE = /#\s{0,8}verdictlint:\s{0,8}ignore\s{1,8}(VL\d{3}(?:\s?,\s?VL\d{3}){0,20})\s{1,8}--\s{1,8}\S/;
 
-interface Located { rule: string; start: number; end: number; job: Job; step: Step | null; command: string | null; message: string; trace: string[]; fixes: Candidate[] }
+interface Located { rule: string; start: number; end: number; job: Job; step: Step | null; command: string | null; message: string; trace: string[]; fixes: Candidate[]; severity?: Severity | undefined }
+
+/** Where the last command starts that could fail because an earlier build did, or -1. */
+function lastBuildUser(ast: List): number {
+  let last = -1;
+  walk(ast, (c) => { if (c.type === "test" || (c.type === "simple" && !ignoresBuild(argvOf(c)))) last = Math.max(last, c.start); });
+  return last;
+}
 
 class FileAnalysis {
   readonly found: Located[] = [];
@@ -77,6 +84,7 @@ class FileAnalysis {
     if (shell.kind === "pwsh") {
       const result = analyzePwsh(text);
       if (!result.ok) { c.unparsed++; this.residual(start, `PowerShell script not parsed: ${result.message}`); return; }
+      const lastUser = lastBuildUserPwsh(text);
       for (const v of result.verdicts) {
         const at = { start: map(v.start), end: map(v.end), command: snippet(v.start, v.end), logs: [] as string[] };
         if (alreadyRed) { count("handled"); continue; }
@@ -85,9 +93,10 @@ class FileAnalysis {
           this.residual(at.start, `${quote(v.verdict.label)}: masked under PowerShell, but the step's \`if:\` may exclude Windows`);
         } else if (v.outcome === "masked") {
           count("masked");
+          const lost = this.lostBuild(v.verdict.kind, job, index, v.end <= lastUser);
           this.found.push({
-            rule: "VL105", ...at, job, step,
-            message: `If ${quote(v.verdict.label)} fails, the step still passes: ${v.detail}.`,
+            rule: "VL105", ...at, job, step, severity: lost.severity,
+            message: `If ${quote(v.verdict.label)} fails, the step still passes: ${v.detail}.${lost.note}`,
             trace: [`${quote(v.verdict.label)} fails and sets \`$LASTEXITCODE\``, v.detail, "the step is green"],
             fixes: !this.propose ? [] : pwshFixes(this.src, step, run, v.end),
           });
@@ -100,10 +109,11 @@ class FileAnalysis {
     } else {
       const parsed = parseShell(text);
       if (!parsed.ok) { c.unparsed++; this.residual(map(parsed.offset), `shell script not parsed: ${parsed.message}`); return; }
+      const lastUser = lastBuildUser(parsed.ast);
       const targets: Simple[] = [];
       walk(parsed.ast, (x) => { if (x.type === "simple" && classify(argvOf(x)) !== null) targets.push(x); });
       targets.forEach((target, n) => {
-        const label = classify(argvOf(target))?.label ?? "";
+        const { label = "", kind = "test" } = classify(argvOf(target)) ?? {};
         const at = { start: map(target.start), end: map(target.end), command: snippet(target.start, target.end), logs: [] as string[] };
         if (alreadyRed) { count("handled"); return; }
         if (n >= MAX_VERDICTS_PER_SCRIPT) {
@@ -118,9 +128,10 @@ class FileAnalysis {
         if (outcome.kind === "reaches") { count("reachesStep"); tolerated.push(at); return; }
         count("masked");
         const rule = CAUSE_RULE[outcome.cause];
+        const lost = rule === "VL104" ? { severity: undefined, note: "" } : this.lostBuild(kind, job, index, target.end <= lastUser);
         this.found.push({
-          rule, start: at.start, end: at.end, command: at.command, job, step,
-          message: `If ${quote(label)} fails, the step still passes: ${outcome.detail}.`,
+          rule, start: at.start, end: at.end, command: at.command, job, step, severity: lost.severity,
+          message: `If ${quote(label)} fails, the step still passes: ${outcome.detail}.${lost.note}`,
           trace: [`${quote(label)} fails`, ...(rule === "VL101" ? [shell.why] : []), outcome.detail, "the step is green"],
           fixes: !this.propose ? [] : posixFixes(this.src, step, run, shell, rule, parsed.ast, target),
         });
@@ -137,6 +148,27 @@ class FileAnalysis {
       trace: [`${quote(first.command)} fails`, "`continue-on-error` turns the step's conclusion into `success`", "nothing reads `outcome`", "the job is green"],
       fixes: [],
     });
+  }
+
+  /** A lost build is only a warning if a later command could fail because of it. */
+  private lostBuild(kind: Kind, job: Job, index: number, usedInScript: boolean): { severity: Severity; note: string } {
+    if (kind !== "build" || !(usedInScript || job.steps.slice(index + 1).some((s) => this.usesBuild(s)))) return { severity: "error", note: "" };
+    return { severity: "warning", note: " A later command may still fail because of it." };
+  }
+
+  private readonly buildUsers = new Map<Step, boolean>();
+  private usesBuild(step: Step): boolean {
+    const known = this.buildUsers.get(step);
+    if (known !== undefined) return known;
+    const text = maskExpressions(String(step.run?.value ?? ""));
+    const users = (shell: Shell) => {
+      if (shell.kind === "pwsh") return lastBuildUserPwsh(text) >= 0 || !analyzePwsh(text).ok;
+      const parsed = shell.kind === "posix" ? parseShell(text) : null;
+      return !parsed?.ok || lastBuildUser(parsed.ast) >= 0;
+    };
+    const out = !onlyAfterFailure(step.ifText) && (step.run ? step.shells.some(users) : step.uses !== null && !/^actions\/(upload-artifact|cache)\b/.test(step.uses));
+    this.buildUsers.set(step, out);
+    return out;
   }
 
   private readsOutcome(job: Job, step: Step): boolean {
@@ -275,7 +307,7 @@ function scan(files: InputFile[], required: string[] | null, propose: boolean): 
       const ignored = [lines[from.line - 1], /^\s*#/.test(lines[from.line - 2] ?? "") ? lines[from.line - 2] : ""].some((l) => IGNORE.exec((l ?? "").slice(0, 2000))?.[1]?.includes(f.rule));
       if (ignored) { c.suppressed++; continue; }
       const finding: Finding = {
-        rule: f.rule, severity: ruleById(f.rule).severity, file: path, line: from.line, column: from.column, endLine: to.line, endColumn: to.column,
+        rule: f.rule, severity: f.severity ?? ruleById(f.rule).severity, file: path, line: from.line, column: from.column, endLine: to.line, endColumn: to.column,
         job: f.job.id, step: f.step?.label ?? null, command: f.command, message: f.message, trace: f.trace, fix: null,
       };
       report.findings.push(finding);

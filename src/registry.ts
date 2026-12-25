@@ -27,6 +27,8 @@ export const RULES: readonly Rule[] = [
     "Check `needs.*.result`, or add the missing job."),
   rule("VL205", "required-check-hole", "error", "This job can fail while every required check in its workflow stays green or skipped.",
     "Make the job a required check, or have a required job run with `if: always()` and check its result."),
+  rule("VL206", "gate-misses-abandoned", "warning", "GitHub gives a job that never got a runner the undocumented result `abandoned`, and this gate does not test for it.",
+    "Fail when any `needs.*.result` is not `success`, or test for `abandoned` as well."),
 ];
 
 const BY_ID = new Map(RULES.map((r) => [r.id, r]));

@@ -7,7 +7,7 @@ const RAW = "study/raw/";
 const requiredChecks = JSON.parse(readFileSync(`${RAW}required.json`, "utf8")) as Record<string, string[] | null>;
 const out = { date: new Date().toISOString().slice(0, 10), engine: VERSION, errors: 0, withFix: 0, files: 0, filesWithoutErrorsAfterFixing: 0 };
 const seen = new Set<string>();
-for (const file of readdirSync(RAW).filter((f) => /^(popular|mid|confirm|unseen)-.*\.json$/.test(f)).sort()) {
+for (const file of readdirSync(RAW).filter((f) => /^(popular|mid|confirm|unseen|holdout)-.*\.json$/.test(f)).sort()) {
   for (const repo of JSON.parse(readFileSync(RAW + file, "utf8")) as Repo[]) {
     if (seen.has(repo.nameWithOwner)) continue;
     seen.add(repo.nameWithOwner);

@@ -1,14 +1,14 @@
 // Job-level rules: can the check that guards the merge go red?
 
 import { needsUse, onlyAfterFailure, runsAfterFailure, type NeedsUse } from "./expr.ts";
-import { aggregator, strengthen, type Candidate } from "./fixes.ts";
+import { aggregator, strengthen, testAbandoned, type Candidate } from "./fixes.ts";
 import type { Job, Workflow } from "./model.ts";
 import { classify } from "./commands.ts";
 import { maskExpressions, parseShell, walk } from "./shell/parse.ts";
 import { argvOf } from "./shell/sim.ts";
 import type { Source } from "./yaml.ts";
 
-export interface GateFinding { rule: "VL202" | "VL203" | "VL204" | "VL205"; job: Job; message: string; trace: string[]; fixes: Candidate[] }
+export interface GateFinding { rule: "VL202" | "VL203" | "VL204" | "VL205" | "VL206"; job: Job; message: string; trace: string[]; fixes: Candidate[] }
 
 export const MAX_GRAPH_JOBS = 1000;
 export const quote = (s: string) => `\`${s.replace(/[`\r\n]/g, "'").slice(0, 120)}\``;
@@ -149,7 +149,16 @@ export function gateFindings(src: Source, wf: Workflow, required: string[] | nul
     }
     const inSteps = needsUse(job.steps.flatMap((s) => src.scalars(s.node)));
     const pure = job.steps.every((s) => s.uses === null) && !job.hasOutputs;
-    if (always && pure && !use.all && inSteps.results.size > 0 && src.scalars(job.node).some((t) => /\bexit\s{1,4}["']?[1-9]|setFailed|process\.exit\(\s?1/.test(t))) {
+    const texts = src.scalars(job.node);
+    const canFail = always && pure && texts.some((t) => /\bexit\s{1,4}["']?[1-9]|setFailed|process\.exit\(\s?1/.test(t));
+    if (canFail && (required === null || requiredIds.has(job.id)) && (inSteps.all || inSteps.results.size > 0)
+      && texts.some((t) => /["']failure["']/.test(t)) && !texts.some((t) => /success|abandoned|toJSON/i.test(t))) out.push({
+      rule: "VL206", job,
+      message: `${quote(job.id)} fails when a needed job has the result \`failure\`, but a job that never got a runner has the result \`abandoned\`, which it does not test.`,
+      trace: ["GitHub finds no runner for a needed job and gives up", "`needs` reports `abandoned`", `${quote(job.id)} passes`],
+      fixes: [...testAbandoned(src, job), ...strengthen(src, job, [], null)],
+    });
+    if (canFail && !use.all && inSteps.results.size > 0) {
       const covered = new Set<string>();
       if (use.strict) for (const r of use.results) { const j = byId.get(r); if (j) for (const a of ancestors(j, byId)) covered.add(a); }
       const missing = job.needs.filter((n) => byId.has(n) && !use.results.has(n) && !use.outputs.has(n) && !covered.has(n) && !byId.get(n)?.toleratesFailure);

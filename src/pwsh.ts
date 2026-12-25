@@ -1,7 +1,7 @@
 // PowerShell: the runner returns only the last native exit code, so an earlier native failure is lost.
 // Works on top-level statements. Anything nested in a block is left undecided rather than guessed.
 
-import { classify, unwrap, type Argv, type Verdict } from "./commands.ts";
+import { classify, ignoresBuild, unwrap, type Argv, type Verdict } from "./commands.ts";
 import { OPAQUE } from "./shell/parse.ts";
 
 export interface PwshStatement { text: string; start: number; end: number }
@@ -96,6 +96,15 @@ function isNative(argv: Argv): boolean {
   if (!name) return false;
   const base = (name.split(/[\\/]/).pop() ?? "").toLowerCase();
   return /\.(exe|cmd|bat)$/.test(base) || NATIVE.has(base) || classify(argv) !== null;
+}
+
+/** Where the last statement starts that could fail because an earlier build did, or -1. */
+export function lastBuildUserPwsh(script: string): number {
+  const user = splitStatements(script)?.findLast((s) => {
+    const argv = firstCommand(s.text);
+    return BLOCK.test(s.text) || (argv.length === 0 ? s.text.includes("(") : !ignoresBuild(argv));
+  });
+  return user?.start ?? -1;
 }
 
 export function analyzePwsh(script: string): PwshResult {

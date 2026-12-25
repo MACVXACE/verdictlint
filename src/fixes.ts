@@ -213,6 +213,16 @@ export function strengthen(src: Source, job: Job, extraNeeds: string[], only: st
   return [{ description: `Always run \`${job.id}\`, and fail it when ${only ? quoted(only) : "a job it needs"} fails or is cancelled.`, edits, requires: null }];
 }
 
+/** Tests for `abandoned` wherever the gate tests for `failure`. */
+export function testAbandoned(src: Source, job: Job): Candidate[] {
+  const [from, , to] = job.node.range ?? [0, 0, 0];
+  const edits = [...src.text.slice(from, to).matchAll(/contains\(needs\.\*\.result, 'failure'\)/g)].map((m) => {
+    const start = from + m.index;
+    return { start, end: start + m[0].length, text: `(${m[0]} || contains(needs.*.result, 'abandoned'))` };
+  });
+  return edits.length === 0 ? [] : [{ description: "Test for `abandoned` too, the result of a job that never got a runner.", edits, requires: null }];
+}
+
 /** A new job that fails when any of `needs` fails. It has to be made a required check. */
 export function aggregator(src: Source, jobs: Job[], needs: string[], path: string): Candidate[] {
   const last = jobs[jobs.length - 1]?.node.range?.[1];

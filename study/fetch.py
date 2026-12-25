@@ -74,9 +74,9 @@ def stratum(job):
     base = f"language:{language} pushed:>{SINCE} fork:false archived:false"
     if kind == "popular":
         repos = search(f"{base} stars:>5000 sort:stars", PER_LANGUAGE, skip)
-    elif kind in ("confirm", "unseen"):
-        # Only to measure precision, not part of the census. "confirm" still led to fixes; "unseen" was fetched after
-        # the last change to the rules and holds none of the repositories fetched before.
+    elif kind in ("confirm", "unseen", "holdout"):
+        # Only to measure precision, not part of the census. "confirm" led to fixes and "unseen" to the split into errors
+        # and warnings; "holdout" was fetched after both. None holds a repository of a sample fetched before it.
         repos = search(f"{base} stars:1001..4999 sort:updated", 40 if kind == "confirm" else 60, skip)
     else:
         rand = random.Random(f"{SEED}-{language}")
@@ -111,8 +111,9 @@ def required(repo):
 def main():
     RAW.mkdir(exist_ok=True)
     skip = set(json.loads((RAW / "tuning.json").read_text()))
-    if "unseen" in sys.argv:
-        skip |= {r["nameWithOwner"] for f in RAW.glob("*-*.json") if not f.name.startswith("unseen-") for r in json.loads(f.read_text()) if isinstance(r, dict) and "nameWithOwner" in r}
+    later = {"unseen", "holdout"} & set(sys.argv)
+    if later:
+        skip |= {r["nameWithOwner"] for f in RAW.glob("*-*.json") if f.name.split("-")[0] not in later for r in json.loads(f.read_text()) if isinstance(r, dict) and "nameWithOwner" in r}
     jobs = [(k, lang, skip) for k in (sys.argv[1:] or ("popular", "mid")) for lang in LANGUAGES]
     with cf.ThreadPoolExecutor(5) as pool:
         list(pool.map(stratum, jobs))
