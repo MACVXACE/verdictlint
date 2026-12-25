@@ -7312,8 +7312,12 @@ function useBash(src, step, description) {
   return [{ description, requires: null, edits: [{ start: key, end: key, text: isFlow(src, step.node) ? "shell: bash, " : `shell: bash
 ${indentOf(src, key)}` }] }];
 }
+var listsOf = /* @__PURE__ */ new WeakMap();
 function lists(ast) {
+  const known = listsOf.get(ast);
+  if (known) return known;
   const out = [ast];
+  listsOf.set(ast, out);
   const word = (w) => out.push(...w.subs, ...w.procs);
   walk(ast, (c) => {
     if (c.type === "simple") {
@@ -7522,6 +7526,18 @@ function mentions(p, pattern) {
   });
   return hit;
 }
+var factsOf = /* @__PURE__ */ new WeakMap();
+function facts(ast) {
+  const known = factsOf.get(ast);
+  if (known) return known;
+  const f = { funcNames: /* @__PURE__ */ new Set(), order: /* @__PURE__ */ new Map(), relevance: /* @__PURE__ */ new Map(), reads: /* @__PURE__ */ new Map() };
+  walk(ast, (c) => {
+    f.order.set(c, f.order.size);
+    if (c.type === "func") f.funcNames.add(c.name);
+  });
+  factsOf.set(ast, f);
+  return f;
+}
 function argvOf(c) {
   return c.words.map((w) => w.lit);
 }
@@ -7530,9 +7546,8 @@ var Simulator = class {
     this.ast = ast;
     this.target = target;
     this.mode = mode;
-    walk(ast, (c) => {
-      if (c.type === "func") this.funcNames.add(c.name);
-    });
+    this.facts = facts(ast);
+    this.targetOrder = this.facts.order.get(target) ?? -1;
   }
   ast;
   target;
@@ -7544,9 +7559,9 @@ var Simulator = class {
   decisions = [];
   cursor = 0;
   widths = [];
-  relevantCache = /* @__PURE__ */ new Map();
   run = this.fresh();
-  funcNames = /* @__PURE__ */ new Set();
+  facts;
+  targetOrder;
   fresh() {
     return { ran: false, handled: false, undecided: null, cause: null, detail: "", background: false, hiddenByPipe: false, misread: false, misreadVars: [], pipeOptedOut: false, last: OK, pipestatusHasTarget: false, logs: /* @__PURE__ */ new Set(), flags: /* @__PURE__ */ new Set() };
   }
@@ -7586,25 +7601,29 @@ var Simulator = class {
     this.widths[i] = width;
     return this.decisions[i] ?? 0;
   }
+  containsTarget(c) {
+    const from = this.facts.order.get(c) ?? Infinity;
+    return from <= this.targetOrder && this.targetOrder < from + this.relevance(c).size;
+  }
   relevance(c) {
-    const hit = this.relevantCache.get(c);
+    const hit = this.facts.relevance.get(c);
     if (hit) return hit;
-    const r = { target: false, control: false, options: false };
+    const r = { size: 0, control: false, options: false };
     visit3(c, (x) => {
-      if (x === this.target) r.target = true;
+      r.size++;
       if (x.type === "simple") {
         const name = x.words[0]?.lit;
-        if (name === "exit" || name === "return" || name === "set" || name === "exec" || name === "wait" || name && this.funcNames.has(name)) r.control = true;
+        if (name === "exit" || name === "return" || name === "set" || name === "exec" || name === "wait" || name && this.facts.funcNames.has(name)) r.control = true;
         if (name === "set" || name === "trap") r.options = true;
         if (x.words.some((w) => /\$\?|PIPESTATUS/.test(w.raw)) || x.assigns.some((w) => /\$\?|PIPESTATUS/.test(w.raw))) r.control = true;
       }
       if (x.type === "test" && /\$\?|PIPESTATUS/.test(x.raw)) r.control = true;
     });
-    this.relevantCache.set(c, r);
+    this.facts.relevance.set(c, r);
     return r;
   }
   holdsTarget(l) {
-    return l !== null && l.items.some((i) => [i.first, ...i.rest.map((r) => r.pipeline)].some((p) => p.commands.some((c) => this.relevance(c).target)));
+    return l !== null && l.items.some((i) => [i.first, ...i.rest.map((r) => r.pipeline)].some((p) => p.commands.some((c) => this.containsTarget(c))));
   }
   lose(cause, detail) {
     if (this.run.cause === null) {
@@ -7648,7 +7667,7 @@ var Simulator = class {
     const stale = this.run.misreadVars.some((v) => mentions(item.first, new RegExp(`\\$\\{?${v}\\b`)));
     if (!stale && !(this.run.hiddenByPipe && mentions(item.first, /\$\?/))) return false;
     const c = item.first.commands[0];
-    if (c === void 0 || mentions(item.first, /PIPESTATUS/) || this.relevance(c).target) return false;
+    if (c === void 0 || mentions(item.first, /PIPESTATUS/) || this.containsTarget(c)) return false;
     this.run.misread = true;
     if (c.type === "simple") {
       const name = /^([A-Za-z_]\w*)=/.exec(c.assigns[0]?.raw ?? "")?.[1];
@@ -7737,7 +7756,7 @@ var Simulator = class {
     return handled ? "handled" : unknown ? "unknown" : "simulate";
   }
   pipeline(p, st, ignore) {
-    const holds = p.commands.some((c) => this.relevance(c).target);
+    const holds = p.commands.some((c) => this.containsTarget(c));
     const ranBefore = this.run.ran;
     if (!holds) {
       this.inspectBefore(p);
@@ -7784,32 +7803,39 @@ var Simulator = class {
   inspectBefore(p) {
     if (!this.run.ran) return;
     for (const c of p.commands) {
-      const raws = [];
-      let displayOnly = true;
-      visit3(c, (x) => {
-        if (x.type === "test") {
-          raws.push(x.raw);
-          displayOnly = false;
-        }
-        if (x.type === "case") {
-          raws.push(x.word.raw);
-          displayOnly = false;
-        }
-        if (x.type === "simple") {
-          for (const w of [...x.assigns, ...x.words]) raws.push(w.raw);
-          for (const r of x.redirs) if (r.target && r.op.startsWith("<")) {
-            raws.push(r.target.raw);
-            displayOnly = false;
-          }
-          const name = x.words[0]?.lit ?? "";
-          if (!["cat", "echo", "printf", "tail", "head", "rm", "tee", "ls", "mv", "cp", "touch", "exit"].includes(name)) displayOnly = false;
-        }
-      });
-      const text = raws.join(" ");
+      const { text, displayOnly } = this.reads(c);
       if (/PIPESTATUS/.test(text) && this.run.pipestatusHasTarget) this.run.handled = true;
       if (!displayOnly && [...this.run.flags].some((f) => new RegExp(`\\$\\{?${f}\\b`).test(text))) this.run.handled = true;
       if (!displayOnly && [...this.run.logs].some((l) => text.includes(l))) this.run.handled = true;
     }
+  }
+  reads(c) {
+    const hit = this.facts.reads.get(c);
+    if (hit) return hit;
+    const raws = [];
+    let displayOnly = true;
+    visit3(c, (x) => {
+      if (x.type === "test") {
+        raws.push(x.raw);
+        displayOnly = false;
+      }
+      if (x.type === "case") {
+        raws.push(x.word.raw);
+        displayOnly = false;
+      }
+      if (x.type === "simple") {
+        for (const w of [...x.assigns, ...x.words]) raws.push(w.raw);
+        for (const r2 of x.redirs) if (r2.target && r2.op.startsWith("<")) {
+          raws.push(r2.target.raw);
+          displayOnly = false;
+        }
+        const name = x.words[0]?.lit ?? "";
+        if (!["cat", "echo", "printf", "tail", "head", "rm", "tee", "ls", "mv", "cp", "touch", "exit"].includes(name)) displayOnly = false;
+      }
+    });
+    const r = { text: raws.join(" "), displayOnly };
+    this.facts.reads.set(c, r);
+    return r;
   }
   collectLogs(c) {
     const add = (w) => {
@@ -8625,14 +8651,16 @@ var MAX_RESCAN = 5e7;
 var CAUSE_RULE = { pipe: "VL101", "and-list": "VL102", overwritten: "VL103", fallback: "VL104" };
 var IGNORE = /#\s{0,8}verdictlint:\s{0,8}ignore\s{1,8}(VL\d{3}(?:\s?,\s?VL\d{3}){0,20})\s{1,8}--\s{1,8}\S/;
 var FileAnalysis = class {
-  constructor(path, src, report) {
+  constructor(path, src, report, propose) {
     this.path = path;
     this.src = src;
     this.report = report;
+    this.propose = propose;
   }
   path;
   src;
   report;
+  propose;
   found = [];
   residual(offset, reason) {
     this.report.residual.push({ file: this.path, line: this.src.position(offset).line, reason });
@@ -8710,7 +8738,7 @@ var FileAnalysis = class {
             step,
             message: `If ${quote(v.verdict.label)} fails, the step still passes: ${v.detail}.`,
             trace: [`${quote(v.verdict.label)} fails and sets \`$LASTEXITCODE\``, v.detail, "the step is green"],
-            fixes: pwshFixes(this.src, step, run, v.end)
+            fixes: !this.propose ? [] : pwshFixes(this.src, step, run, v.end)
           });
         } else {
           count(v.outcome === "reaches" ? "reachesStep" : v.outcome);
@@ -8768,7 +8796,7 @@ var FileAnalysis = class {
           step,
           message: `If ${quote(label)} fails, the step still passes: ${outcome.detail}.`,
           trace: [`${quote(label)} fails`, ...rule2 === "VL101" ? [shell.why] : [], outcome.detail, "the step is green"],
-          fixes: posixFixes(this.src, step, run, shell, rule2, parsed.ast, target)
+          fixes: !this.propose ? [] : posixFixes(this.src, step, run, shell, rule2, parsed.ast, target)
         });
       });
     }
@@ -8929,7 +8957,7 @@ function scan(files, required, propose) {
       fail(workflow);
       continue;
     }
-    const analysis = new FileAnalysis(path, src, report);
+    const analysis = new FileAnalysis(path, src, report, propose);
     for (const job of workflow.jobs) analysis.job(job);
     const gates = gateFindings(src, workflow, required, path);
     for (const m of gates.matched) matched.add(m);

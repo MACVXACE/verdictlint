@@ -68,9 +68,13 @@ function useBash(src: Source, step: Step, description: string): Candidate[] {
   return [{ description, requires: null, edits: [{ start: key, end: key, text: isFlow(src, step.node) ? "shell: bash, " : `shell: bash\n${indentOf(src, key)}` }] }];
 }
 
+const listsOf = new WeakMap<List, List[]>();
 /** Every statement list in the script, substitutions included. */
 function lists(ast: List): List[] {
+  const known = listsOf.get(ast);
+  if (known) return known;
   const out = [ast];
+  listsOf.set(ast, out);
   const word = (w: Word) => out.push(...w.subs, ...w.procs);
   walk(ast, (c) => {
     if (c.type === "simple") { [...c.assigns, ...c.words].forEach(word); for (const r of c.redirs) out.push(...r.subs); }

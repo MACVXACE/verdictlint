@@ -24,7 +24,7 @@ interface Located { rule: string; start: number; end: number; job: Job; step: St
 
 class FileAnalysis {
   readonly found: Located[] = [];
-  constructor(private readonly path: string, private readonly src: Source, private readonly report: Report) {}
+  constructor(private readonly path: string, private readonly src: Source, private readonly report: Report, private readonly propose: boolean) {}
 
   private residual(offset: number, reason: string): void {
     this.report.residual.push({ file: this.path, line: this.src.position(offset).line, reason });
@@ -89,7 +89,7 @@ class FileAnalysis {
             rule: "VL105", ...at, job, step,
             message: `If ${quote(v.verdict.label)} fails, the step still passes: ${v.detail}.`,
             trace: [`${quote(v.verdict.label)} fails and sets \`$LASTEXITCODE\``, v.detail, "the step is green"],
-            fixes: pwshFixes(this.src, step, run, v.end),
+            fixes: !this.propose ? [] : pwshFixes(this.src, step, run, v.end),
           });
         } else {
           count(v.outcome === "reaches" ? "reachesStep" : v.outcome);
@@ -122,7 +122,7 @@ class FileAnalysis {
           rule, start: at.start, end: at.end, command: at.command, job, step,
           message: `If ${quote(label)} fails, the step still passes: ${outcome.detail}.`,
           trace: [`${quote(label)} fails`, ...(rule === "VL101" ? [shell.why] : []), outcome.detail, "the step is green"],
-          fixes: posixFixes(this.src, step, run, shell, rule, parsed.ast, target),
+          fixes: !this.propose ? [] : posixFixes(this.src, step, run, shell, rule, parsed.ast, target),
         });
       });
     }
@@ -260,7 +260,7 @@ function scan(files: InputFile[], required: string[] | null, propose: boolean): 
       continue;
     }
     if (typeof workflow === "string") { fail(workflow); continue; }
-    const analysis = new FileAnalysis(path, src, report);
+    const analysis = new FileAnalysis(path, src, report, propose);
     for (const job of workflow.jobs) analysis.job(job);
     const gates = gateFindings(src, workflow, required, path);
     for (const m of gates.matched) matched.add(m);

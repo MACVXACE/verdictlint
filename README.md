@@ -52,7 +52,7 @@ Measured on 2026-12-25 over 8,797 workflow files from 1,042 public repositories.
 - **Shell parser.** Compared with shfmt 3.15.0 on 7,838 public workflow scripts, it finds the same commands in 7,836. Both reject the other 2: they are PowerShell scripts in jobs whose runner is only known at run time, where a Linux shell is assumed. The report lists such scripts as not parsed.
 - **Why not grep.** Searching for test commands piped into `tee`, `tail` and similar finds 146 places. 4 of them lose the exit status.
 - **Other linters.** On the lines behind 62 error-level findings, actionlint 1.7.12 (with shellcheck 0.12.0) reported something on 0, and zizmor 1.33.1 on 6. Their rule names are in `results/comparison.json`.
-- **Speed.** 3.1 ms for a typical file and 390.6 ms for a 1 MB file (median, Apple M2, Node v22.20.0, 2026-12-25). A CLI run including start-up takes 46.1 ms.
+- **Speed.** 3.1 ms for a typical file and 416.7 ms for a 1 MB file (median, Apple M2, Node v22.20.0, 2026-12-25). A CLI run including start-up takes 46.4 ms.
 <!-- results:end -->
 
 The sample comes from GitHub search in ten languages, by stars. It is not a random sample, and private repositories may differ. A finding shows that a failure *would* be hidden, not that one has been. Method and scripts are in [`study/`](study/).

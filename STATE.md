@@ -104,7 +104,7 @@ All numbers are in `results/`. `study/raw` holds repository names and is not tra
 Clean clone on macOS, Node 22: `npm ci`, typecheck, lint, build, all tests, `verify_results.py`, headless page check. Rebuilt `dist`, `docs` and README were identical to the committed ones.
 
 ### Gate 5 red team
-1. **Weakest component:** CI has never run. Linux and Node 24 are untested until the first push.
+1. **Weakest component:** CI had never run. The first push showed that three stress inputs took 6 to 12 seconds on GitHub's Linux runners, against a limit of 5. The limit stayed. The simulator now computes the facts about a script once instead of once per command, and reports on all sampled repositories are byte-identical to before.
 2. **Kill mode:** an outdated `dist/`, which the Action runs. CI rebuilds it and fails on a difference.
 3. **Hidden edge:** the commits contained a personal email address, which a push would have published. Rewritten to the GitHub no-reply address before the push.
 4. **Upgrade:** confirmation by maintainers.

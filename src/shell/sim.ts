@@ -81,6 +81,22 @@ function mentions(p: Pipeline, pattern: RegExp): boolean {
   return hit;
 }
 
+/** What does not depend on the target. Computed once per script, since each of its commands is simulated in turn. */
+interface Facts { funcNames: Set<string>; order: Map<Command, number>; relevance: Map<Command, Relevance>; reads: Map<Command, Reads> }
+/** `size` counts the command and all commands inside it, which follow it in walk order. */
+interface Relevance { size: number; control: boolean; options: boolean }
+interface Reads { text: string; displayOnly: boolean }
+const factsOf = new WeakMap<List, Facts>();
+
+function facts(ast: List): Facts {
+  const known = factsOf.get(ast);
+  if (known) return known;
+  const f: Facts = { funcNames: new Set(), order: new Map(), relevance: new Map(), reads: new Map() };
+  walk(ast, (c) => { f.order.set(c, f.order.size); if (c.type === "func") f.funcNames.add(c.name); });
+  factsOf.set(ast, f);
+  return f;
+}
+
 export function argvOf(c: Simple): Argv { return c.words.map((w) => w.lit); }
 
 class Simulator {
@@ -91,13 +107,14 @@ class Simulator {
   private decisions: number[] = [];
   private cursor = 0;
   private widths: number[] = [];
-  private relevantCache = new Map<Command, { target: boolean; control: boolean; options: boolean }>();
   run: Run = this.fresh();
 
-  private readonly funcNames = new Set<string>();
+  private readonly facts: Facts;
+  private readonly targetOrder: number;
 
   constructor(private readonly ast: List, private readonly target: Simple, private readonly mode: ShellMode) {
-    walk(ast, (c) => { if (c.type === "func") this.funcNames.add(c.name); });
+    this.facts = facts(ast);
+    this.targetOrder = this.facts.order.get(target) ?? -1;
   }
 
   private fresh(): Run {
@@ -141,25 +158,30 @@ class Simulator {
     return this.decisions[i] ?? 0;
   }
 
-  private relevance(c: Command): { target: boolean; control: boolean; options: boolean } {
-    const hit = this.relevantCache.get(c);
+  private containsTarget(c: Command): boolean {
+    const from = this.facts.order.get(c) ?? Infinity;
+    return from <= this.targetOrder && this.targetOrder < from + this.relevance(c).size;
+  }
+
+  private relevance(c: Command): Relevance {
+    const hit = this.facts.relevance.get(c);
     if (hit) return hit;
-    const r = { target: false, control: false, options: false };
+    const r = { size: 0, control: false, options: false };
     visit(c, (x) => {
-      if (x === this.target) r.target = true;
+      r.size++;
       if (x.type === "simple") {
         const name = x.words[0]?.lit;
-        if (name === "exit" || name === "return" || name === "set" || name === "exec" || name === "wait" || (name && this.funcNames.has(name))) r.control = true;
+        if (name === "exit" || name === "return" || name === "set" || name === "exec" || name === "wait" || (name && this.facts.funcNames.has(name))) r.control = true;
         if (name === "set" || name === "trap") r.options = true;
         if (x.words.some((w) => /\$\?|PIPESTATUS/.test(w.raw)) || x.assigns.some((w) => /\$\?|PIPESTATUS/.test(w.raw))) r.control = true;
       }
       if (x.type === "test" && /\$\?|PIPESTATUS/.test(x.raw)) r.control = true;
     });
-    this.relevantCache.set(c, r);
+    this.facts.relevance.set(c, r);
     return r;
   }
   private holdsTarget(l: List | null): boolean {
-    return l !== null && l.items.some((i) => [i.first, ...i.rest.map((r) => r.pipeline)].some((p) => p.commands.some((c) => this.relevance(c).target)));
+    return l !== null && l.items.some((i) => [i.first, ...i.rest.map((r) => r.pipeline)].some((p) => p.commands.some((c) => this.containsTarget(c))));
   }
 
   private lose(cause: Cause, detail: string): void {
@@ -199,7 +221,7 @@ class Simulator {
     const stale = this.run.misreadVars.some((v) => mentions(item.first, new RegExp(`\\$\\{?${v}\\b`)));
     if (!stale && !(this.run.hiddenByPipe && mentions(item.first, /\$\?/))) return false;
     const c = item.first.commands[0];
-    if (c === undefined || mentions(item.first, /PIPESTATUS/) || this.relevance(c).target) return false;
+    if (c === undefined || mentions(item.first, /PIPESTATUS/) || this.containsTarget(c)) return false;
     this.run.misread = true;
     if (c.type === "simple") {
       const name = /^([A-Za-z_]\w*)=/.exec(c.assigns[0]?.raw ?? "")?.[1];
@@ -286,7 +308,7 @@ class Simulator {
   }
 
   private pipeline(p: Pipeline, st: State, ignore: boolean): Status {
-    const holds = p.commands.some((c) => this.relevance(c).target);
+    const holds = p.commands.some((c) => this.containsTarget(c));
     const ranBefore = this.run.ran;
     if (!holds) { this.inspectBefore(p); }
     let status: Status;
@@ -327,23 +349,31 @@ class Simulator {
   private inspectBefore(p: Pipeline): void {
     if (!this.run.ran) return;
     for (const c of p.commands) {
-      const raws: string[] = [];
-      let displayOnly = true;
-      visit(c, (x) => {
-        if (x.type === "test") { raws.push(x.raw); displayOnly = false; }
-        if (x.type === "case") { raws.push(x.word.raw); displayOnly = false; }
-        if (x.type === "simple") {
-          for (const w of [...x.assigns, ...x.words]) raws.push(w.raw);
-          for (const r of x.redirs) if (r.target && r.op.startsWith("<")) { raws.push(r.target.raw); displayOnly = false; }
-          const name = x.words[0]?.lit ?? "";
-          if (!["cat", "echo", "printf", "tail", "head", "rm", "tee", "ls", "mv", "cp", "touch", "exit"].includes(name)) displayOnly = false;
-        }
-      });
-      const text = raws.join(" ");
+      const { text, displayOnly } = this.reads(c);
       if (/PIPESTATUS/.test(text) && this.run.pipestatusHasTarget) this.run.handled = true;
       if (!displayOnly && [...this.run.flags].some((f) => new RegExp(`\\$\\{?${f}\\b`).test(text))) this.run.handled = true;
       if (!displayOnly && [...this.run.logs].some((l) => text.includes(l))) this.run.handled = true;
     }
+  }
+
+  private reads(c: Command): Reads {
+    const hit = this.facts.reads.get(c);
+    if (hit) return hit;
+    const raws: string[] = [];
+    let displayOnly = true;
+    visit(c, (x) => {
+      if (x.type === "test") { raws.push(x.raw); displayOnly = false; }
+      if (x.type === "case") { raws.push(x.word.raw); displayOnly = false; }
+      if (x.type === "simple") {
+        for (const w of [...x.assigns, ...x.words]) raws.push(w.raw);
+        for (const r of x.redirs) if (r.target && r.op.startsWith("<")) { raws.push(r.target.raw); displayOnly = false; }
+        const name = x.words[0]?.lit ?? "";
+        if (!["cat", "echo", "printf", "tail", "head", "rm", "tee", "ls", "mv", "cp", "touch", "exit"].includes(name)) displayOnly = false;
+      }
+    });
+    const r = { text: raws.join(" "), displayOnly };
+    this.facts.reads.set(c, r);
+    return r;
   }
 
   private collectLogs(c: Command): void {
