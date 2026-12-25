@@ -69,7 +69,7 @@ Build/test piped to `tee` in 15 repos, but most already set pipefail or read PIP
 4. **Upgrade:** differential test of the exit-status model against real bash and pwsh, and of the parser against shfmt's AST.
 
 ## Gate 2: specification (done)
-`SPEC.md` and `tests/parity/spec.json` were committed before any engine code (`eb9452a`). Every later rule change added its case first.
+`SPEC.md` and `tests/parity/spec.json` were committed before any engine code (`1e8f0bc`). Every later rule change added its case first.
 
 ### Gate 2 red team
 1. **Weakest component:** the shell model. It is compared with real bash, sh and PowerShell on generated scripts.
